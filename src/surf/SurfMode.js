@@ -1,5 +1,5 @@
 // PeakRead surfing on top of Tidewater's shore waves (MIT, see LICENSE): paddle, catch, ride.
-import { Group, Mesh, Vector3, Quaternion, Matrix4 } from '../engine/index.js';
+import { Group, Mesh, Vector3, Quaternion, Matrix4, BufferGeometry, Float32BufferAttribute } from '../engine/index.js';
 import { SkinnedModel } from '../engine/render/Skinning.js';
 import { loadGLB } from '../engine/loaders/GLTF.js';
 import { prepare, mergePrepared, sphere, box, mat4 } from '../world/boat/GeoKit.js';
@@ -22,13 +22,14 @@ export class SurfMode {
 		this.terrain = app.terrainData;
 		this.query = app.query;
 		this.camera = app.camera;
-		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 0.75;
+		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 0.8;
+		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.35; // low warm sun: long glints and lit spray
 		app.shore.period.value = 12;
 		// the thrown lip reads as a solid slab from the rider's side: thin it out
 		if ( app.breakers.params.sheet ) app.breakers.params.sheet.value = 0.3;
 
 		let z = - 45;
-		while ( z < 80 && this.terrain.heightAt( SPOT_X, z ) > - 3.4 ) z += 0.5;
+		while ( z < 80 && this.terrain.heightAt( SPOT_X, z ) > - 3.6 ) z += 0.5;
 		this.lineupZ = z;
 		this.pos = new Vector3( SPOT_X, 0, z );
 		this.state = 'paddle';
@@ -40,6 +41,9 @@ export class SurfMode {
 		this.sea = { x: 0, z: 1 }; // unit vector the waves come from, at the rider
 		this.a0 = 0; // its azimuth: the camera and the controls are relative to it
 		this.sprint = 0;
+		this.turn = 0; // board bank, -1..1
+		this.steer = 0;
+		this.clock = 0;
 		this.sprayOwed = 0;
 		this.face = 1.6; // metres ahead of the crest
 		this.rideTime = 0;
@@ -196,7 +200,12 @@ export class SurfMode {
 	async loadRider() {
 
 		const model = await SkinnedModel.create( await loadGLB( 'models/characters/surfer.glb' ) );
-		for ( const m of model.materials ) m.underwaterLighting = 'lite';
+		for ( const m of model.materials ) {
+
+			m.underwaterLighting = 'lite';
+			m.roughness = Math.min( m.roughness, 0.55 ); // everything on a surfer is wet
+
+		}
 		const names = model.gltf.nodes.map( ( n ) => n.name );
 		this.node = ( n ) => names.indexOf( 'Bip01 ' + n );
 		this.body.add( model.group );
@@ -229,15 +238,17 @@ export class SurfMode {
 
 	}
 
-	poseStand( lean ) {
+	// turn: -1..1 carving, low: 0..1 compression, sway: slow balance motion
+	poseStand( lean, turn, low, sway ) {
 
+		const w = sway * 0.12, k = low * 0.25;
 		this.pose( [
-			[ 'Spine', 'Spine1', v( lean, 0.8, 0.55 ) ],
-			[ 'Neck', 'Head', v( 0, 0.85, 0.5 ) ],
-			[ 'L Thigh', 'L Calf', v( 0.55, - 0.5, 0.65 ) ], [ 'L Calf', 'L Foot', v( 0.1, - 0.75, - 0.62 ) ],
-			[ 'R Thigh', 'R Calf', v( - 0.55, - 0.5, 0.65 ) ], [ 'R Calf', 'R Foot', v( - 0.1, - 0.75, - 0.62 ) ],
-			[ 'L UpperArm', 'L Forearm', v( 0.75, - 0.55, 0.35 ) ], [ 'L Forearm', 'L Hand', v( 0.6, - 0.15, 0.8 ) ],
-			[ 'R UpperArm', 'R Forearm', v( - 0.7, - 0.6, 0.15 ) ], [ 'R Forearm', 'R Hand', v( - 0.35, - 0.2, 0.9 ) ],
+			[ 'Spine', 'Spine1', v( lean + turn * 0.25, 0.8 - k, 0.5 + k + Math.abs( turn ) * 0.15 ) ],
+			[ 'Neck', 'Head', v( - turn * 0.2, 0.85, 0.5 ) ],
+			[ 'L Thigh', 'L Calf', v( 0.55, - 0.5 + k, 0.65 + k ) ], [ 'L Calf', 'L Foot', v( 0.1, - 0.75, - 0.62 - k ) ],
+			[ 'R Thigh', 'R Calf', v( - 0.55, - 0.55 + k, 0.6 + k ) ], [ 'R Calf', 'R Foot', v( - 0.1, - 0.75, - 0.55 - k ) ],
+			[ 'L UpperArm', 'L Forearm', v( 0.85, - 0.4 + turn * 0.35 + w, 0.3 ) ], [ 'L Forearm', 'L Hand', v( 0.65, - 0.1 + turn * 0.3 + w, 0.7 ) ],
+			[ 'R UpperArm', 'R Forearm', v( - 0.75, - 0.5 - turn * 0.35 - w, 0.15 ) ], [ 'R Forearm', 'R Hand', v( - 0.45, - 0.2 - turn * 0.25 - w, 0.85 ) ],
 		] );
 
 	}
@@ -278,6 +289,14 @@ export class SurfMode {
 			const vel = new Vector3( fz * side * 1.1 - fx * speed * 0.15, ride ? 1.9 : 0.9, - fx * side * 1.1 - fz * speed * 0.15 );
 			spray.emit( at, vel, n * 0.5, 0.0045, SPRAY.DROPLET, { spread: 1.2, jitter: 0.14, life: 1.0 } );
 			if ( ! ride ) continue;
+			const carve = Math.abs( this.turn );
+			if ( carve > 0.25 && side === ( this.turn > 0 ? 1 : - 1 ) ) {
+
+				const fan = new Vector3( fz * side * 3.2 - fx * 1.5, 2.6 + carve * 2, - fx * side * 3.2 - fz * 1.5 );
+				spray.emit( at, fan, n * carve * 1.6, 0.006, SPRAY.LIGAMENT, { spread: 1.4, jitter: 0.2, life: 1.2 } );
+				spray.emit( at, fan.multiplyScalar( 0.6 ), n * carve * 0.1, 0.18, SPRAY.MIST, { spread: 0.6, jitter: 0.2, life: 1.4 } );
+
+			}
 			spray.emit( at, vel, n * 0.12, 0.03, SPRAY.SPRAY, { spread: 1.0, jitter: 0.16, life: 0.6 } );
 			spray.emit( at, vel.multiplyScalar( 0.4 ), n * 0.015, 0.22, SPRAY.MIST, { spread: 0.4, jitter: 0.15, life: 1.6 } );
 
@@ -386,7 +405,7 @@ export class SurfMode {
 
 					this.state = 'ride';
 					this.gap = behind.s;
-					this.face = Math.max( 0.9, Math.min( 2.2, behind.s ) );
+					this.face = Math.max( 1.5, Math.min( 2.4, behind.s ) );
 					// toward the side the board is already angled to
 					this.dir = side || ( this.vx * sz - this.vz * sx < - 0.5 ? - 1 : 1 );
 					this.along = this.vx * sz - this.vz * sx;
@@ -411,7 +430,8 @@ export class SurfMode {
 			if ( near ) this.gap += ( near.s - this.gap ) * Math.min( 1, dt * 7 );
 			this.lost = near || ! line.length ? 0 : this.lost + dt;
 			if ( side ) this.dir = side;
-			this.face = Math.max( 0.7, Math.min( 2.8, this.face + fwd * dt * 1.6 ) );
+			this.steer = fwd;
+			this.face = Math.max( 1.35, Math.min( 3.2, this.face + fwd * dt * 1.6 ) );
 			this.along += ( this.dir * ( side ? 5 : 3.2 ) - this.along ) * Math.min( 1, dt * 3 );
 			// shoreward with the wave (closing on the wanted spot on its face) and along the crest
 			const fix = ( this.gap - this.face ) * Math.min( 1, dt * 8 );
@@ -490,13 +510,17 @@ export class SurfMode {
 		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
 		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : 5 ) );
 		const heading = this.heading;
-		this.root.position.set( p.x, p.y + ( ride ? 0.04 : 0.1 ), p.z );
-		this.root.rotation.set( Math.cos( heading - this.a0 ) > 0 ? - Math.atan( slope ) : Math.atan( slope ), heading, 0, 'YXZ' );
+		this.root.position.set( p.x, p.y + ( ride ? - 0.01 : 0.07 ), p.z );
+		// bank the board into a carve: how hard the line or the height on the face is changing
+		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : 0;
+		this.turn += ( carve - this.turn ) * Math.min( 1, dt * 5 );
+		this.root.rotation.set( Math.cos( heading - this.a0 ) > 0 ? - Math.atan( slope ) : Math.atan( slope ), heading, - this.turn * 0.32, 'YXZ' );
 		if ( ! this.model ) return;
 		if ( ride ) {
 
 			this.body.rotation.set( 0, ( this.dir > 0 ? 1 : - 1 ) * Math.PI / 2, 0 );
-			this.poseStand( 0.08 * this.dir );
+			this.clock += dt;
+			this.poseStand( 0.08 * this.dir, this.turn * this.dir, Math.min( 1, Math.abs( this.turn ) + Math.max( 0, 2 - this.face ) * 0.5 ), Math.sin( this.clock * 2.3 ) + 0.4 * Math.sin( this.clock * 5.1 ) );
 
 		} else {
 
@@ -535,10 +559,20 @@ export class SurfMode {
 
 	placeCamera( dt ) {
 
+		if ( this.fov === undefined ) this.fov = this.baseFov = this.camera.fov;
+		const target = this.state === 'ride' ? this.baseFov + 10 : this.baseFov;
+		if ( Math.abs( target - this.fov ) > 0.05 ) {
+
+			this.fov += ( target - this.fov ) * Math.min( 1, dt * 2 );
+			this.camera.fov = this.fov;
+			this.camera.updateProjectionMatrix();
+
+		}
+
 		if ( this.fpv ) return this.placeEyes( dt );
 
 		const p = this.pos, ride = this.state === 'ride', q = this.query;
-		const off = ride ? new Vector3( - this.dir * 2.4, 2.0, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
+		const off = ride ? new Vector3( - this.dir * 2.4, 2.3, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
 		const look = ride ? new Vector3( this.dir * 0.8, 0.8, 0 ) : new Vector3( 0, 0.5, 3.5 );
 		const e = 1 - Math.pow( 0.02, dt );
 		this.camOff.lerp( off, e );
@@ -561,13 +595,80 @@ export class SurfMode {
 
 }
 
+// a real shortboard outline: pointed nose with rocker, soft rails, squash tail, three fins
+const LENGTH = 2.1, TAIL = - 1.0;
+const OUTLINE = [ 0.13, 0.19, 0.235, 0.262, 0.272, 0.265, 0.243, 0.205, 0.15, 0.085, 0.006 ]; // half widths, tail to nose
+function halfWidth( t ) {
+
+	const x = Math.max( 0, Math.min( 0.9999, t ) ) * ( OUTLINE.length - 1 ), i = Math.floor( x ), f = x - i;
+	const p = ( k ) => OUTLINE[ Math.max( 0, Math.min( OUTLINE.length - 1, k ) ) ];
+	const a = p( i - 1 ), b = p( i ), c = p( i + 1 ), d = p( i + 2 );
+	return 0.5 * ( 2 * b + ( c - a ) * f + ( 2 * a - 5 * b + 4 * c - d ) * f * f + ( 3 * b - a - 3 * c + d ) * f * f * f );
+
+}
+
+const rocker = ( t ) => 0.13 * Math.pow( Math.max( 0, t - 0.55 ) / 0.45, 2 ) + 0.04 * Math.pow( Math.max( 0, 0.3 - t ) / 0.3, 2 );
+const thick = ( t ) => 0.012 + 0.05 * Math.pow( Math.sin( Math.PI * ( 0.06 + t * 0.9 ) ), 0.7 );
+const deckY = ( t, u ) => rocker( t ) + thick( t ) * 0.62 * Math.pow( Math.max( 0, 1 - Math.pow( Math.abs( u ), 2.6 ) ), 0.5 );
+
+// loft between tail and nose; point( t, v ) gives a vertex, v runs round or across the section
+function loft( nt, nv, point, t0 = 0, t1 = 1 ) {
+
+	const pos = [], idx = [];
+	for ( let i = 0; i <= nt; i ++ ) for ( let j = 0; j <= nv; j ++ ) pos.push( ...point( t0 + ( t1 - t0 ) * i / nt, j / nv ) );
+	for ( let i = 0; i < nt; i ++ ) for ( let j = 0; j < nv; j ++ ) {
+
+		const a = i * ( nv + 1 ) + j, b = a + nv + 1;
+		idx.push( a, a + 1, b, a + 1, b + 1, b );
+
+	}
+
+	const g = new BufferGeometry();
+	g.setAttribute( 'position', new Float32BufferAttribute( pos, 3 ) );
+	g.setIndex( idx );
+	g.computeVertexNormals();
+	return g;
+
+}
+
 function buildBoard() {
 
-	const deck = { color: 0xf2efe4, rough: 0.25 };
-	return mergePrepared( [
-		prepare( sphere( 1, 32, 16 ), { ...deck, matrix: mat4( 0, 0, 0, 0, 0, 0, 0.3, 0.055, 1.15 ) } ),
-		prepare( box( 0.045, 0.012, 1.9 ), { color: 0xd4552f, rough: 0.3, matrix: mat4( 0, 0.055, 0 ) } ),
-		prepare( box( 0.012, 0.13, 0.16 ), { color: 0x1c2b33, rough: 0.4, matrix: mat4( 0, - 0.09, - 0.85, 0.4 ) } ),
-	] );
+	const at = ( t ) => TAIL + t * LENGTH;
+	// a strip lying on the deck between u0 and u1 (fractions of the half width)
+	const onDeck = ( u0, u1, t0, t1, lift, opts ) => prepare( loft( 40, 8, ( t, v ) => {
+
+		const u = u1 + ( u0 - u1 ) * v;
+		return [ u * halfWidth( t ), deckY( t, u ) + lift, at( t ) ];
+
+	}, t0, t1 ), opts );
+	const parts = [
+		// hull: flatter underneath, domed deck, thin rails
+		prepare( loft( 64, 40, ( t, v ) => {
+
+			const a = - v * Math.PI * 2, c = Math.cos( a ), sn = Math.sin( a );
+			const u = Math.sign( c ) * Math.pow( Math.abs( c ), 0.7 );
+			const y = sn >= 0 ? deckY( t, u ) : rocker( t ) - thick( t ) * 0.38 * Math.pow( - sn, 0.6 );
+			return [ u * halfWidth( t ), y, at( t ) ];
+
+		} ), { color: 0xe9e6da, rough: 0.12 } ),
+		onDeck( - 0.014, 0.014, 0.02, 0.97, 0.0015, { color: 0x6b4a2a, rough: 0.2 } ), // stringer
+		onDeck( 0.72, 0.84, 0.06, 0.88, 0.0012, { color: 0x0f6f7a, rough: 0.15 } ),
+		onDeck( - 0.84, - 0.72, 0.06, 0.88, 0.0012, { color: 0x0f6f7a, rough: 0.15 } ),
+		onDeck( - 0.66, - 0.05, 0.03, 0.27, 0.004, { color: 0x202427, rough: 0.9, pattern: 4 } ), // traction pad
+		onDeck( 0.05, 0.66, 0.03, 0.27, 0.004, { color: 0x202427, rough: 0.9, pattern: 4 } ),
+	];
+	for ( const [ x, z, h ] of [ [ 0, - 0.9, 0.14 ], [ - 0.17, - 0.7, 0.11 ], [ 0.17, - 0.7, 0.11 ] ] ) {
+
+		// swept fin, drawn from both sides
+		for ( const side of [ - 1, 1 ] ) parts.push( prepare( loft( 8, 8, ( t, v ) => {
+
+			const chord = 0.13 * Math.sqrt( 1 - t * 0.9 );
+			return [ x + side * 0.006 * ( 1 - t ) * Math.sin( Math.PI * v ), - 0.02 - t * h, z - t * 0.09 + chord * ( side > 0 ? v - 0.5 : 0.5 - v ) ];
+
+		} ), { color: 0x14181b, rough: 0.2 } ) );
+
+	}
+
+	return mergePrepared( parts );
 
 }
