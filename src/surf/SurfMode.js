@@ -61,19 +61,65 @@ export class SurfMode {
 		this.hud.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:30;padding:8px 16px;border-radius:20px;background:rgba(5,15,25,.55);color:#fff;font:14px system-ui;pointer-events:none;white-space:nowrap';
 		document.body.appendChild( this.hud );
 		const css = document.createElement( 'style' );
-		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body.surf.tw-starting #surf-hud { display:none }';
+		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body:has(.tw-root.is-starting) :is(#surf-hud, #surf-touch), body:has(#loader:not(.tw-hidden)) :is(#surf-hud, #surf-touch) { display:none }';
 		document.head.appendChild( css );
 		document.body.classList.add( 'surf' );
+		if ( matchMedia( '(pointer: coarse)' ).matches ) this.buildTouchControls();
 		// the start card belongs to the island game: retitle it for surfing
 		const card = document.querySelector( '.tw-start' );
 		if ( card ) {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
 			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
-			card.querySelector( '.tw-start-keys' ).innerHTML = '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
 
 		}
 		window.__surf = this;
+
+	}
+
+	// on-screen buttons that press the same keys the keyboard does
+	buildTouchControls() {
+
+		const keys = this.input.keys, pressed = this.input.pressed;
+		const pad = document.createElement( 'div' );
+		pad.id = 'surf-touch';
+		const button = ( label, code, x, y, w = 64 ) => {
+
+			const b = document.createElement( 'button' );
+			b.textContent = label;
+			b.dataset.key = code;
+			b.style.cssText = `position:fixed;${ x };bottom:calc(${ y }px + env(safe-area-inset-bottom));width:${ w }px;height:64px;z-index:31;border:1px solid rgba(255,255,255,.35);border-radius:18px;background:rgba(5,15,25,.45);color:#fff;font:600 17px system-ui;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none`;
+			const up = () => keys.delete( code );
+			b.addEventListener( 'pointerdown', ( e ) => {
+
+				e.preventDefault();
+				keys.add( code );
+				pressed.add( code );
+				// a finger sliding off should not drop the key; not every browser allows capture here
+				try {
+
+					b.setPointerCapture( e.pointerId );
+
+				} catch {}
+
+			} );
+			for ( const t of [ 'pointerup', 'pointercancel', 'lostpointercapture' ] ) b.addEventListener( t, up );
+			b.addEventListener( 'contextmenu', ( e ) => e.preventDefault() );
+			pad.appendChild( b );
+
+		};
+		button( '◀', 'KeyA', 'left:12px', 24 );
+		button( '▶', 'KeyD', 'left:148px', 24 );
+		button( '▲', 'KeyW', 'left:80px', 92 );
+		button( '▼', 'KeyS', 'left:80px', 24 );
+		button( '起乘', 'Space', 'right:12px', 24, 96 );
+		button( '快划', 'ShiftLeft', 'right:12px', 96, 96 );
+		button( '下板', 'KeyQ', 'right:12px', 168, 96 );
+		document.body.appendChild( pad );
+		this.touch = true;
+		this.hud.style.bottom = 'calc(250px + env(safe-area-inset-bottom))';
+		this.message = '按钮划水 · 浪到身后点「起乘」';
 
 	}
 
@@ -197,9 +243,9 @@ export class SurfMode {
 					this.face = Math.max( 0.9, Math.min( 2.2, behind.z - p.z ) );
 					this.dir = side || ( p.x > SPOT_X ? - 1 : 1 );
 					this.rideTime = 0;
-					this.say( '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
+					this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
 
-				} else this.say( '浪还没到:等浪峰贴到身后再按空格' );
+				} else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再按空格' );
 
 			}
 
@@ -267,7 +313,7 @@ export class SurfMode {
 		this.messageT -= dt;
 		this.hud.textContent = this.messageT > 0 ? this.message
 			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
-				: this.ready ? '现在按空格!' : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
 
 	}
 
