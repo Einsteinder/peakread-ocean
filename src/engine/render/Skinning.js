@@ -1,3 +1,6 @@
+import { Matrix4 } from '../math/Matrix4.js';
+import { Vector3 } from '../math/Vector3.js';
+import { Quaternion } from '../math/Quaternion.js';
 import { Group } from '../scene/Group.js';
 import { Mesh } from '../scene/Mesh.js';
 import { BufferGeometry } from '../geometry/BufferGeometry.js';
@@ -90,6 +93,18 @@ ${ surface }
 }
 
 // ---- pose math on flat arrays (column-major 4x4)
+
+const _am = new Matrix4(), _ap = new Vector3(), _aq = new Quaternion(), _as = new Vector3(), _ad = new Vector3(), _aw = new Quaternion();
+function aimBone( W, o, childT, dir ) {
+
+	_am.fromArray( W, o );
+	_am.decompose( _ap, _aq, _as );
+	_ad.set( childT[ 0 ], childT[ 1 ], childT[ 2 ] ).applyQuaternion( _aq ).normalize();
+	_aw.setFromUnitVectors( _ad, dir ).multiply( _aq );
+	_am.compose( _ap, _aw, _as );
+	for ( let k = 0; k < 16; k ++ ) W[ o + k ] = _am.elements[ k ];
+
+}
 
 function composeTRS( out, o, t, r, s ) {
 
@@ -467,6 +482,10 @@ export class SkinnedModel {
 			const p = this.parent[ i ];
 			if ( p < 0 ) W.set( M, i * 16 );
 			else mul4( W, i * 16, W, p * 16, M, 0 );
+
+			// optional procedural pose: turn this bone so it points at its child along `dir` (model space)
+			const aim = this.aim && this.aim.get( i );
+			if ( aim ) aimBone( W, i * 16, this.local[ aim.child ].t, aim.dir );
 
 		}
 

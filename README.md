@@ -1,3 +1,9 @@
+# PeakRead Ocean
+
+A surfing prototype built on [Tidewater](https://github.com/dgreenheck/tidewater) by Dan Greenheck (MIT). Paddle with WASD (Shift faster), press Space when the wave reaches you, ride with A/D and W/S, Q to get off. Needs WebGPU on a desktop. `?island` runs the original fishing game; `?wave=0.8` changes the wave height. The wetsuit rider is a retextured Microsoft Rocketbox avatar (MIT). The original Tidewater README follows.
+
+---
+
 # Tidewater
 
 An island fishing game for the browser. Cast from the pier, the beach or your own boat, fight the fish,

@@ -1,0 +1,341 @@
+// PeakRead surfing on top of Tidewater's shore waves (MIT, see LICENSE): paddle, catch, ride.
+import { Group, Mesh, Vector3, Quaternion, Matrix4 } from '../engine/index.js';
+import { SkinnedModel } from '../engine/render/Skinning.js';
+import { loadGLB } from '../engine/loaders/GLTF.js';
+import { prepare, mergePrepared, sphere, box, mat4 } from '../world/boat/GeoKit.js';
+import { createPropMaterial } from '../game/GameMaterials.js';
+
+const SPOT_X = - 20;
+const SAMPLES = 24; // water heights read along the wave's travel line
+const FROM = - 4, STEP = 0.75; // metres relative to the rider, + is out to sea
+
+const v = ( x, y, z ) => new Vector3( x, y, z ).normalize();
+
+export class SurfMode {
+
+	constructor( app ) {
+
+		this.app = app;
+		this.input = app.input;
+		this.terrain = app.terrainData;
+		this.query = app.query;
+		this.camera = app.camera;
+		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 0.55;
+		app.shore.period.value = 12;
+		// the thrown lip reads as a solid slab from the rider's side: thin it out
+		if ( app.breakers.params.sheet ) app.breakers.params.sheet.value = 0.45;
+
+		let z = - 45;
+		while ( z < 80 && this.terrain.heightAt( SPOT_X, z ) > - 2.8 ) z += 0.5;
+		this.lineupZ = z;
+		this.pos = new Vector3( SPOT_X, 0, z );
+		this.state = 'paddle';
+		this.vx = 0;
+		this.vz = 0;
+		this.dir = 1; // ride direction along x
+		this.crestZ = null;
+		this.face = 1.6; // metres ahead of the crest
+		this.rideTime = 0;
+		this.best = 0;
+		this.phase = 0;
+		this.slot = this.query.allocate( 'surf', SAMPLES + 2 );
+		this.camOff = new Vector3( 0.5, 2.2, - 6.4 );
+		this.lookOff = new Vector3( 0, 0.5, 3.5 );
+		this.anchorY = 0;
+		this.message = 'W/A/S/D 划水 · 浪到身后按空格起乘';
+		this.messageT = 8;
+
+		this.root = new Group();
+		this.root.name = 'surfer';
+		app.scene.add( this.root );
+		this.board = new Mesh( buildBoard(), createPropMaterial( 'surfboard' ) );
+		this.board.castShadow = true;
+		this.root.add( this.board );
+		this.body = new Group();
+		this.root.add( this.body );
+		this.model = null;
+		this.loadRider().catch( ( e ) => console.error( 'surfer load failed', e ) );
+
+		this.hud = document.createElement( 'div' );
+		this.hud.id = 'surf-hud';
+		this.hud.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:30;padding:8px 16px;border-radius:20px;background:rgba(5,15,25,.55);color:#fff;font:14px system-ui;pointer-events:none;white-space:nowrap';
+		document.body.appendChild( this.hud );
+		const css = document.createElement( 'style' );
+		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body.surf.tw-starting #surf-hud { display:none }';
+		document.head.appendChild( css );
+		document.body.classList.add( 'surf' );
+		// the start card belongs to the island game: retitle it for surfing
+		const card = document.querySelector( '.tw-start' );
+		if ( card ) {
+
+			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
+			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
+			card.querySelector( '.tw-start-keys' ).innerHTML = '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
+
+		}
+		window.__surf = this;
+
+	}
+
+	async loadRider() {
+
+		const model = await SkinnedModel.create( await loadGLB( 'models/characters/surfer.glb' ) );
+		for ( const m of model.materials ) m.underwaterLighting = 'lite';
+		const names = model.gltf.nodes.map( ( n ) => n.name );
+		this.node = ( n ) => names.indexOf( 'Bip01 ' + n );
+		this.body.add( model.group );
+		this.model = model;
+
+	}
+
+	// bone -> direction in the model's own space (+Z is the chest, +X the left side, +Y up)
+	pose( bones ) {
+
+		const aim = new Map();
+		for ( const [ bone, child, dir ] of bones ) aim.set( this.node( bone ), { child: this.node( child ), dir } );
+		this.model.aim = aim;
+
+	}
+
+	poseProne() {
+
+		const arm = ( s, p ) => v( s * 0.35, Math.cos( p ), Math.max( - 0.15, Math.sin( p ) ) * 0.9 );
+		const moving = Math.hypot( this.vx, this.vz ) > 0.3;
+		const p = moving ? this.phase : 0.9;
+		this.pose( [
+			[ 'Spine', 'Spine1', v( 0, 1, - 0.12 ) ],
+			[ 'Neck', 'Head', v( 0, 0.7, - 0.75 ) ],
+			[ 'L UpperArm', 'L Forearm', arm( 1, p ) ], [ 'L Forearm', 'L Hand', arm( 1, p + 0.5 ) ],
+			[ 'R UpperArm', 'R Forearm', arm( - 1, p + Math.PI ) ], [ 'R Forearm', 'R Hand', arm( - 1, p + Math.PI + 0.5 ) ],
+			[ 'L Thigh', 'L Calf', v( 0.08, - 1, 0 ) ], [ 'L Calf', 'L Foot', v( 0.02, - 1, - 0.08 ) ],
+			[ 'R Thigh', 'R Calf', v( - 0.08, - 1, 0 ) ], [ 'R Calf', 'R Foot', v( - 0.02, - 1, - 0.08 ) ],
+		] );
+
+	}
+
+	poseStand( lean ) {
+
+		this.pose( [
+			[ 'Spine', 'Spine1', v( lean, 0.8, 0.55 ) ],
+			[ 'Neck', 'Head', v( 0, 1, - 0.1 ) ],
+			[ 'L Thigh', 'L Calf', v( 0.55, - 0.5, 0.65 ) ], [ 'L Calf', 'L Foot', v( 0.1, - 0.75, - 0.62 ) ],
+			[ 'R Thigh', 'R Calf', v( - 0.55, - 0.5, 0.65 ) ], [ 'R Calf', 'R Foot', v( - 0.1, - 0.75, - 0.62 ) ],
+			[ 'L UpperArm', 'L Forearm', v( 0.75, - 0.55, 0.35 ) ], [ 'L Forearm', 'L Hand', v( 0.6, - 0.15, 0.8 ) ],
+			[ 'R UpperArm', 'R Forearm', v( - 0.7, - 0.6, 0.15 ) ], [ 'R Forearm', 'R Hand', v( - 0.35, - 0.2, 0.9 ) ],
+		] );
+
+	}
+
+	// heights from the last GPU read-back, at the points they were actually measured
+	readLine() {
+
+		const q = this.query, line = [];
+		if ( ! q.cpuValid ) return line;
+		for ( let i = 0; i < SAMPLES; i ++ ) {
+
+			const k = ( this.slot + i ) * 4;
+			const h = q.cpu[ k ];
+			if ( Number.isFinite( h ) && q.resultInputs[ k + 1 ] !== 0 ) line.push( { z: q.resultInputs[ k + 1 ], h } );
+
+		}
+
+		return line;
+
+	}
+
+	crests( line ) {
+
+		const out = [];
+		for ( let i = 2; i < line.length - 2; i ++ ) {
+
+			const h = line[ i ].h;
+			if ( h < 0.3 || h < line[ i - 1 ].h || h < line[ i + 1 ].h || h < line[ i - 2 ].h || h < line[ i + 2 ].h ) continue;
+			const low = Math.min( ...line.slice( Math.max( 0, i - 6 ), i ).map( ( p ) => p.h ) );
+			if ( h - low > 0.35 ) out.push( line[ i ] );
+
+		}
+
+		return out;
+
+	}
+
+	say( text, t = 3 ) {
+
+		this.message = text;
+		this.messageT = t;
+
+	}
+
+	update( dt ) {
+
+		const inp = this.input, q = this.query, p = this.pos;
+		const water = q.cpuValid ? q.cpu[ ( this.slot + SAMPLES ) * 4 ] : 0;
+		const surfaceY = Number.isFinite( water ) ? water : 0;
+		const depth = - this.terrain.heightAt( p.x, p.z );
+		const line = this.readLine();
+		const crests = this.crests( line );
+		const behind = crests.filter( ( c ) => c.z > p.z - 0.3 ).sort( ( a, b ) => a.z - b.z )[ 0 ];
+		const axis = ( neg, pos ) => ( inp.down( pos ) ? 1 : 0 ) - ( inp.down( neg ) ? 1 : 0 );
+		const side = - axis( 'KeyA', 'KeyD' ); // the camera looks out to sea: screen right is -x
+		const fwd = axis( 'KeyS', 'KeyW' ); // forward = toward the beach
+
+		this.ready = !! behind && behind.z - p.z < 3.6 && this.state === 'paddle';
+		if ( this.state === 'paddle' ) {
+
+			const speed = inp.down( 'ShiftLeft' ) ? 3.6 : 2.2;
+			this.vx += ( side * speed - this.vx ) * Math.min( 1, dt * 4 );
+			this.vz += ( - fwd * speed - this.vz ) * Math.min( 1, dt * 4 );
+			p.x += this.vx * dt;
+			p.z += this.vz * dt;
+			this.phase += dt * ( 2 + Math.hypot( this.vx, this.vz ) * 1.8 );
+			if ( inp.hit( 'Space' ) ) {
+
+				if ( this.ready ) {
+
+					this.state = 'ride';
+					this.crestZ = behind.z;
+					this.face = Math.max( 0.9, Math.min( 2.2, behind.z - p.z ) );
+					this.dir = side || ( p.x > SPOT_X ? - 1 : 1 );
+					this.rideTime = 0;
+					this.say( '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
+
+				} else this.say( '浪还没到:等浪峰贴到身后再按空格' );
+
+			}
+
+		} else {
+
+			this.rideTime += dt;
+			// follow the crest: predict with the shallow-water wave speed, correct from the heights
+			const c = Math.sqrt( 9.81 * Math.max( 0.5, depth ) );
+			this.crestZ -= c * dt;
+			const near = crests.filter( ( k ) => Math.abs( k.z - this.crestZ ) < 2.5 )
+				.sort( ( a, b ) => Math.abs( a.z - this.crestZ ) - Math.abs( b.z - this.crestZ ) )[ 0 ];
+			if ( near ) this.crestZ += ( near.z - this.crestZ ) * Math.min( 1, dt * 7 );
+			if ( side ) this.dir = side;
+			this.face = Math.max( 0.7, Math.min( 2.8, this.face + fwd * dt * 1.6 ) );
+			this.vx += ( this.dir * ( side ? 5 : 3.2 ) - this.vx ) * Math.min( 1, dt * 3 );
+			p.x += this.vx * dt;
+			const z = this.crestZ - this.face;
+			this.vz = - c;
+			p.z += ( z - p.z ) * Math.min( 1, dt * 8 );
+			if ( depth < 0.6 || inp.hit( 'KeyQ' ) ) {
+
+				this.best = Math.max( this.best, this.rideTime );
+				this.say( `滑了 ${ this.rideTime.toFixed( 1 ) } 秒`, 4 );
+				this.state = 'paddle';
+				this.vz = 0;
+				p.z = this.lineupZ;
+				p.x = SPOT_X;
+				this.vx = 0;
+
+			}
+
+		}
+
+		p.x = Math.max( SPOT_X - 45, Math.min( SPOT_X + 45, p.x ) );
+		if ( this.state === 'paddle' ) p.z = Math.max( this.lineupZ - 8, Math.min( this.lineupZ + 14, p.z ) );
+		if ( this.state === 'ride' && line.length > 1 ) {
+
+			// The read-back is a few frames old and the face is steep: read the profile where this
+			// point of the wave was then (seaward by speed x latency), under the whole board.
+			const lag = - this.vz * 0.07;
+			const at = ( z ) => {
+
+				let i = 1;
+				while ( i < line.length - 1 && line[ i ].z < z ) i ++;
+				const a = line[ i - 1 ], b = line[ i ];
+				const t = Math.max( 0, Math.min( 1, ( z - a.z ) / ( b.z - a.z || 1 ) ) );
+				return a.h + ( b.h - a.h ) * t;
+
+			};
+			const z = p.z + lag;
+			const deck = Math.max( at( z ), ( at( z - 0.7 ) + at( z + 0.7 ) ) / 2 ) + 0.06;
+			p.y += ( deck - p.y ) * Math.min( 1, dt * ( deck > p.y ? 45 : 14 ) );
+
+		} else p.y += ( surfaceY - p.y ) * Math.min( 1, dt * 18 );
+
+		// next read-back: the travel line, the rider and the lens
+		for ( let i = 0; i < SAMPLES; i ++ ) q.setPoint( this.slot + i, p.x, p.z + FROM + i * STEP );
+		q.setPoint( this.slot + SAMPLES, p.x, p.z );
+		q.setPoint( this.slot + SAMPLES + 1, this.camera.position.x, this.camera.position.z );
+		q.setPoint( 0, this.camera.position.x, this.camera.position.z );
+
+		this.placeRider( dt, line );
+		this.placeCamera( dt );
+
+		this.messageT -= dt;
+		this.hud.textContent = this.messageT > 0 ? this.message
+			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
+				: this.ready ? '现在按空格!' : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+
+	}
+
+	placeRider( dt, line ) {
+
+		const p = this.pos, ride = this.state === 'ride';
+		const at = ( z ) => {
+
+			let best = null;
+			for ( const s of line ) if ( ! best || Math.abs( s.z - z ) < Math.abs( best.z - z ) ) best = s;
+			return best ? best.h : p.y;
+
+		};
+		const slope = Math.max( - 0.5, Math.min( 0.5, ( at( p.z + 0.8 ) - at( p.z - 0.8 ) ) / 1.6 ) );
+		const heading = ride ? Math.atan2( this.vx, - 3.5 ) : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : Math.PI;
+		this.root.position.set( p.x, p.y + ( ride ? 0.04 : 0.1 ), p.z );
+		this.root.rotation.set( Math.cos( heading ) > 0 ? - Math.atan( slope ) : Math.atan( slope ), heading, 0, 'YXZ' );
+		if ( ! this.model ) return;
+		if ( ride ) {
+
+			this.body.rotation.set( 0, ( this.dir > 0 ? 1 : - 1 ) * Math.PI / 2, 0 );
+			this.poseStand( 0.08 * this.dir );
+
+		} else {
+
+			this.body.rotation.set( Math.PI / 2, 0, 0 );
+			this.poseProne();
+
+		}
+
+		this.model.update( dt );
+		if ( ride ) {
+
+			// soles on the deck
+			const W = this.model.world;
+			const foot = Math.min( W[ this.node( 'L Foot' ) * 16 + 13 ], W[ this.node( 'R Foot' ) * 16 + 13 ] );
+			this.body.position.set( 0, 0.14 - foot, 0 );
+
+		} else this.body.position.set( 0, 0.2, - 0.95 );
+
+	}
+
+	placeCamera( dt ) {
+
+		const p = this.pos, ride = this.state === 'ride', q = this.query;
+		const off = ride ? new Vector3( - this.dir * 2.4, 2.0, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
+		const look = ride ? new Vector3( this.dir * 0.8, 0.8, 0 ) : new Vector3( 0, 0.5, 3.5 );
+		const e = 1 - Math.pow( 0.02, dt );
+		this.camOff.lerp( off, e );
+		this.lookOff.lerp( look, e );
+		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.002, dt ) );
+		const cam = this.camera.position;
+		cam.set( p.x + this.camOff.x, this.anchorY + this.camOff.y, p.z + this.camOff.z );
+		const w = q.cpuValid ? q.cpu[ ( this.slot + SAMPLES + 1 ) * 4 ] : 0;
+		if ( Number.isFinite( w ) && cam.y < w + 0.9 ) cam.y = w + 0.9;
+		this.camera.lookAt( new Vector3( p.x + this.lookOff.x, this.anchorY + this.lookOff.y, p.z + this.lookOff.z ) );
+
+	}
+
+}
+
+function buildBoard() {
+
+	const deck = { color: 0xf2efe4, rough: 0.25 };
+	return mergePrepared( [
+		prepare( sphere( 1, 32, 16 ), { ...deck, matrix: mat4( 0, 0, 0, 0, 0, 0, 0.3, 0.055, 1.15 ) } ),
+		prepare( box( 0.045, 0.012, 1.9 ), { color: 0xd4552f, rough: 0.3, matrix: mat4( 0, 0.055, 0 ) } ),
+		prepare( box( 0.012, 0.13, 0.16 ), { color: 0x1c2b33, rough: 0.4, matrix: mat4( 0, - 0.09, - 0.85, 0.4 ) } ),
+	] );
+
+}

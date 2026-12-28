@@ -1,7 +1,7 @@
 import { G, StorageBuffer, ShaderModule, ComputeKernel, Readback } from '../engine/webgpu.js';
 import { commonModule } from '../engine/render/wgsl/common.js';
 
-export const MAX_QUERIES = 64;
+export const MAX_QUERIES = 128;
 
 // Water surface queries on the GPU.
 //   - slot 0 is always the camera (consumed the same frame by the waterline/underwater passes)
@@ -130,7 +130,7 @@ fn waterQueryHeightAtXZ( p: vec2f ) -> f32 {
 				queryInputs: { storage: this.inputBuffer, access: 'read' },
 				queryResults: { storage: this.results, access: 'read_write' },
 			},
-			workgroupSize: [ 64, 1, 1 ],
+			workgroupSize: [ MAX_QUERIES, 1, 1 ],
 			code: /* wgsl */`
 @compute @workgroup_size( WG_X, WG_Y, WG_Z )
 fn main( @builtin( global_invocation_id ) gid: vec3u ) {

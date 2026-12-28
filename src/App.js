@@ -1,3 +1,4 @@
+import { SurfMode } from './surf/SurfMode.js';
 import { Vector3, Euler, Color, MathUtils, Mesh } from './engine/index.js';
 import { GPU } from './engine/gpu/GPU.js';
 import { SunShadows } from './engine/render/Shadows.js';
@@ -368,6 +369,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.updateSun();
 		installDebugViews( this );
 		window.__app = this;
+		if ( ! this.qs.has( 'bench' ) && ! this.qs.has( 'island' ) ) this.surf = new SurfMode( this );
 		this.gpu = GPU; // console / test access
 
 		// ---- compile pipelines asynchronously (keeps the page responsive), then prime a few
@@ -625,8 +627,9 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.boatSpray.update( dt );
 		this.wake.update( dt );
 		if ( this.freeCam ) this.fly.update( dt );
+		else if ( this.surf ) this.surf.update( dt );
 		else this.player.update( dt );
-		this.game.update( dt );
+		if ( ! this.surf ) this.game.update( dt );
 		this.updateSun();
 
 		this.atmosphere.update( dt, this.camera.position.y );
