@@ -42,7 +42,12 @@ export class SurfMode {
 		this.camOff = new Vector3( 0.5, 2.2, - 6.4 );
 		this.lookOff = new Vector3( 0, 0.5, 3.5 );
 		this.anchorY = 0;
-		this.message = 'W/A/S/D 划水 · 浪到身后按空格起乘';
+		this.yaw = 0; // camera orbit set with the mouse
+		this.pitch = 0;
+		this.zoom = 1;
+		this.lookIdle = 0;
+		this.heading = Math.PI;
+		this.message = '点击锁定鼠标 · WASD 划水 · 浪到身后点左键起乘';
 		this.messageT = 8;
 
 		this.root = new Group();
@@ -65,16 +70,71 @@ export class SurfMode {
 		document.head.appendChild( css );
 		document.body.classList.add( 'surf' );
 		if ( matchMedia( '(pointer: coarse)' ).matches ) this.buildTouchControls();
+		this.bindPointer();
 		// the start card belongs to the island game: retitle it for surfing
 		const card = document.querySelector( '.tw-start' );
 		if ( card ) {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
 			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
-			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
 
 		}
 		window.__surf = this;
+
+	}
+
+	// left click takes off once the pointer is captured; a finger dragged on the sea turns the camera
+	bindPointer() {
+
+		const input = this.input, dom = input.dom;
+		// a captured pointer freezes touch coordinates, and a phone has no mouse to capture
+		if ( this.touch ) input.requestLock = () => {};
+		dom.addEventListener( 'mousedown', ( e ) => {
+
+			if ( e.button === 0 && input.locked ) input.pressed.add( 'Space' );
+
+		} );
+		dom.style.touchAction = 'none';
+		let finger = null;
+		dom.addEventListener( 'pointerdown', ( e ) => {
+
+			if ( e.pointerType === 'touch' && ! finger ) finger = { id: e.pointerId, x: e.clientX, y: e.clientY };
+
+		} );
+		dom.addEventListener( 'pointermove', ( e ) => {
+
+			if ( e.pointerId !== finger?.id ) return;
+			input.look.x += ( e.clientX - finger.x ) * 1.6;
+			input.look.y += ( e.clientY - finger.y ) * 1.6;
+			finger.x = e.clientX;
+			finger.y = e.clientY;
+
+		} );
+		for ( const t of [ 'pointerup', 'pointercancel' ] ) dom.addEventListener( t, ( e ) => {
+
+			if ( e.pointerId === finger?.id ) finger = null;
+
+		} );
+
+	}
+
+	// mouse look and wheel zoom; while riding the camera drifts back behind the rider when left alone
+	steerCamera( dt ) {
+
+		const look = this.input.consumeLook(), wheel = this.input.consumeWheel();
+		this.yaw -= look.x * 0.0025;
+		this.yaw = Math.atan2( Math.sin( this.yaw ), Math.cos( this.yaw ) );
+		this.pitch = Math.max( - 0.4, Math.min( 0.9, this.pitch + look.y * 0.002 ) );
+		this.zoom = Math.max( 0.55, Math.min( 2.2, this.zoom * Math.pow( 1.1, wheel ) ) );
+		this.lookIdle = look.x || look.y ? 0 : this.lookIdle + dt;
+		if ( this.state === 'ride' && this.lookIdle > 2.5 ) {
+
+			const k = Math.pow( 0.25, dt );
+			this.yaw *= k;
+			this.pitch *= k;
+
+		}
 
 	}
 
@@ -222,15 +282,19 @@ export class SurfMode {
 		const crests = this.crests( line );
 		const behind = crests.filter( ( c ) => c.z > p.z - 0.3 ).sort( ( a, b ) => a.z - b.z )[ 0 ];
 		const axis = ( neg, pos ) => ( inp.down( pos ) ? 1 : 0 ) - ( inp.down( neg ) ? 1 : 0 );
-		const side = - axis( 'KeyA', 'KeyD' ); // the camera looks out to sea: screen right is -x
-		const fwd = axis( 'KeyS', 'KeyW' ); // forward = toward the beach
+		this.steerCamera( dt );
+		const strafe = axis( 'KeyA', 'KeyD' ), fwd = axis( 'KeyS', 'KeyW' );
+		// along the wave, screen right: -x while the camera looks out to sea, +x when turned round
+		const side = - strafe * ( Math.cos( this.yaw ) >= 0 ? 1 : - 1 );
 
 		this.ready = !! behind && behind.z - p.z < 3.6 && this.state === 'paddle';
 		if ( this.state === 'paddle' ) {
 
-			const speed = inp.down( 'ShiftLeft' ) ? 3.6 : 2.2;
-			this.vx += ( side * speed - this.vx ) * Math.min( 1, dt * 4 );
-			this.vz += ( - fwd * speed - this.vz ) * Math.min( 1, dt * 4 );
+			// paddle relative to the camera: W goes where it looks
+			const speed = inp.down( 'ShiftLeft' ) || inp.rightDown ? 3.6 : 2.2;
+			const s = Math.sin( this.yaw ), c = Math.cos( this.yaw ), n = Math.hypot( strafe, fwd ) || 1;
+			this.vx += ( ( s * fwd - c * strafe ) / n * speed - this.vx ) * Math.min( 1, dt * 4 );
+			this.vz += ( ( c * fwd + s * strafe ) / n * speed - this.vz ) * Math.min( 1, dt * 4 );
 			p.x += this.vx * dt;
 			p.z += this.vz * dt;
 			this.phase += dt * ( 2 + Math.hypot( this.vx, this.vz ) * 1.8 );
@@ -245,7 +309,7 @@ export class SurfMode {
 					this.rideTime = 0;
 					this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
 
-				} else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再按空格' );
+				} else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再起乘' );
 
 			}
 
@@ -313,7 +377,7 @@ export class SurfMode {
 		this.messageT -= dt;
 		this.hud.textContent = this.messageT > 0 ? this.message
 			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
-				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在点左键或按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
 
 	}
 
@@ -328,7 +392,11 @@ export class SurfMode {
 
 		};
 		const slope = Math.max( - 0.5, Math.min( 0.5, ( at( p.z + 0.8 ) - at( p.z - 0.8 ) ) / 1.6 ) );
-		const heading = ride ? Math.atan2( this.vx, - 3.5 ) : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : Math.PI;
+		// turn the board smoothly; idle surfers swing back to face the beach
+		const target = ride ? Math.atan2( this.vx, - 3.5 ) : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : Math.PI;
+		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
+		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : 5 ) );
+		const heading = this.heading;
 		this.root.position.set( p.x, p.y + ( ride ? 0.04 : 0.1 ), p.z );
 		this.root.rotation.set( Math.cos( heading ) > 0 ? - Math.atan( slope ) : Math.atan( slope ), heading, 0, 'YXZ' );
 		if ( ! this.model ) return;
@@ -365,11 +433,17 @@ export class SurfMode {
 		this.camOff.lerp( off, e );
 		this.lookOff.lerp( look, e );
 		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.002, dt ) );
+		// orbit the follow offset round the rider by the mouse angles
+		const pivot = 0.7, o = this.camOff;
+		const flat = Math.hypot( o.x, o.z ), dist = Math.hypot( flat, o.y - pivot ) * this.zoom;
+		const el = Math.max( - 0.05, Math.min( 1.3, Math.atan2( o.y - pivot, flat ) + this.pitch ) );
+		const az = Math.atan2( o.x, o.z ) + this.yaw;
 		const cam = this.camera.position;
-		cam.set( p.x + this.camOff.x, this.anchorY + this.camOff.y, p.z + this.camOff.z );
+		cam.set( p.x + Math.sin( az ) * Math.cos( el ) * dist, this.anchorY + pivot + Math.sin( el ) * dist, p.z + Math.cos( az ) * Math.cos( el ) * dist );
 		const w = q.cpuValid ? q.cpu[ ( this.slot + SAMPLES + 1 ) * 4 ] : 0;
 		if ( Number.isFinite( w ) && cam.y < w + 0.9 ) cam.y = w + 0.9;
-		this.camera.lookAt( new Vector3( p.x + this.lookOff.x, this.anchorY + this.lookOff.y, p.z + this.lookOff.z ) );
+		const l = this.lookOff, s = Math.sin( this.yaw ), c = Math.cos( this.yaw );
+		this.camera.lookAt( new Vector3( p.x + l.x * c + l.z * s, this.anchorY + l.y, p.z - l.x * s + l.z * c ) );
 
 	}
 
