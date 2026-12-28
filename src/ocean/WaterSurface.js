@@ -21,6 +21,9 @@ import { FFT_SIZE } from './OceanFFT.js';
 //   Consumes: fft.module (ocean*), cdlod.module, terrain.module (terrainHeightAt, terrainNormalRock),
 //   shore.module (shoreEvaluate), wake.module (wakeDisplacement, wakeFragment), seaDetail.module
 //   (seaDetailSample), surfFoam.module (surfFoamShading).
+// wind chop left in the surf zone, per cascade: clean, groomed faces to ride (Breakers uses it too)
+export const SURF_GLASS = [ 0.35, 0.3, 0.3, 0.55 ];
+
 export class WaterSurface {
 
 	constructor( { fft, cdlod, foamTexture } ) {
@@ -70,8 +73,9 @@ export class WaterSurface {
 fn waterSurfaceCascadeAttenuation( c: i32, depth: f32 ) -> f32 {
 	let d0 = ${ arr( d0 ) };
 	let floorAmt = ${ arr( floorAmt ) };
+	let glass = ${ arr( SURF_GLASS ) };
 	let a = smoothstep( 0.0, d0[ c ], depth );
-	return mix( floorAmt[ c ] * smoothstep( 0.0, 0.6, depth ), 1.0, a );
+	return mix( floorAmt[ c ] * smoothstep( 0.0, 0.6, depth ), 1.0, a ) * mix( glass[ c ], 1.0, smoothstep( 9.0, 22.0, depth ) );
 }
 `,
 		} );
@@ -294,7 +298,7 @@ ${ cascadesF }
 	// the finest cascade's texel (~3 cm), so the surface looks glassy. Re-sample that cascade at
 	// ~1 m and ~2.3 m tiles (rotated, so they never line up with it) wherever the footprint is
 	// small. Damped in slicks with the short wind waves. Explicit LOD: this runs in a branch.
-	let near = smoothstep( 0.04, 0.01, footprint ) * rough;
+	let near = smoothstep( 0.04, 0.01, footprint ) * rough * mix( 0.5, 1.0, smoothstep( 9.0, 22.0, depth ) );
 	if ( near > 0.002 ) {
 		let c1 = textureSampleLevel( oceanDerivatives, smpLinearRepeat, ${ rot( 'lagXZ', 0.63 ) } * ${ f( k1 / Lf ) }, ${ cN }, max( log2( footprint / ${ f( texel1 ) } ), 0.0 ) );
 		let c2 = textureSampleLevel( oceanDerivatives, smpLinearRepeat, ${ rot( 'lagXZ', 2.14 ) } * ${ f( k2 / Lf ) }, ${ cN }, max( log2( footprint / ${ f( texel2 ) } ), 0.0 ) );

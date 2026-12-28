@@ -1,6 +1,6 @@
 // PeakRead surfing on top of Tidewater's shore waves (MIT, see LICENSE): paddle, catch, ride.
 import { Vector3 } from '../engine/index.js';
-import { Rider } from './Rider.js';
+import { Rider, PADDLE_IN } from './Rider.js';
 import { Lineup } from './Lineup.js';
 
 const SPOT_X = - 20;
@@ -14,7 +14,8 @@ export class SurfMode extends Rider {
 		super( app, 'surf', SAMPLES, 1 );
 		this.input = app.input;
 		this.camera = app.camera;
-		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 0.8;
+		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 1.05;
+		app.shore.variation.value = 0.35; // every wave of a set is worth riding
 		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.35; // low warm sun: long glints and lit spray
 		app.shore.period.value = 12;
 		// the thrown lip reads as a solid slab from the rider's side: thin it out
@@ -208,7 +209,7 @@ export class SurfMode extends Rider {
 		const viewAz = this.yaw + ( this.fpv && this.state === 'ride' ? this.heading - this.a0 : 0 );
 		const side = - strafe * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 );
 
-		this.ready = !! behind && behind.s < 3.6 && depth > 0.9 && depth < MAX_DEPTH && this.state === 'paddle';
+		this.ready = !! behind && behind.s < 5.5 && depth > 0.9 && depth < MAX_DEPTH && this.state === 'paddle';
 		if ( this.state === 'paddle' ) {
 
 			// paddle relative to the camera: W goes where it looks. Holding fast paddle in open
@@ -231,7 +232,7 @@ export class SurfMode extends Rider {
 					// toward the side the board is already angled to
 					this.takeOff( behind.s, side || ( this.vx * sz - this.vz * sx < - 0.5 ? - 1 : 1 ) );
 					if ( this.fpv ) this.yaw = this.pitch = 0;
-					this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
+					this.say( '用力划,追上浪!', PADDLE_IN );
 					this.lineup.playerTookOff();
 
 				} else if ( depth <= 0.9 ) this.say( '水太浅,往外划一点再起乘' );
@@ -242,7 +243,9 @@ export class SurfMode extends Rider {
 
 		} else {
 
+			const before = this.rideTime;
 			this.rideTime += dt;
+			if ( before < PADDLE_IN && this.rideTime >= PADDLE_IN ) this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
 			this.rideStep( dt, line, crests, depth, side, fwd );
 			const faded = this.lost > 4 && depth > 6; // a broken wave has no peak to find: keep riding it
 			if ( depth < 0.6 || faded || inp.hit( 'KeyQ' ) ) {
@@ -291,11 +294,11 @@ export class SurfMode extends Rider {
 
 		const p = this.pos, ride = this.state === 'ride';
 		const az = ride ? this.yaw + this.heading : this.a0 + this.yaw;
-		const fwd = ride ? 0.12 : 0.3, up = ride ? 1.62 : 0.82;
+		const k = ride ? this.rise / 3 : 0, fwd = 0.3 - 0.18 * k, up = 0.82 + 0.8 * k;
 		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.0001, dt ) );
 		const cam = this.camera.position;
 		cam.set( p.x + Math.sin( this.heading ) * fwd, this.anchorY + up, p.z + Math.cos( this.heading ) * fwd );
-		const el = - ( ride ? 0.3 : 0.38 ) - this.pitch;
+		const el = - ( 0.38 - 0.08 * k ) - this.pitch;
 		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
 
 	}
@@ -303,7 +306,7 @@ export class SurfMode extends Rider {
 	placeCamera( dt ) {
 
 		if ( this.fov === undefined ) this.fov = this.baseFov = this.camera.fov;
-		const target = this.state === 'ride' ? this.baseFov + 10 : this.baseFov;
+		const target = this.rise > 1 ? this.baseFov + 10 : this.baseFov;
 		if ( Math.abs( target - this.fov ) > 0.05 ) {
 
 			this.fov += ( target - this.fov ) * Math.min( 1, dt * 2 );

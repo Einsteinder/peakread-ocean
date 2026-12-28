@@ -58,6 +58,8 @@ fn breakersFresnel( cosI: f32, eta: f32 ) -> f32 {
 `,
 } );
 
+import { SURF_GLASS } from './WaterSurface.js';
+
 export class Breakers {
 
 	constructor( renderer, { surface, shore, terrainData, sky, spray = null, clouds = null } ) {
@@ -230,7 +232,7 @@ fn breakersSprayShadow( p: vec3f, seedTag: f32 ) -> f32 {
 			const level = Math.max( Math.log2( 0.35 / texel ) + 0.7, 0 );
 			const d0 = Math.min( 40, L * 0.08 );
 			const floorAmt = [ 0.0, 0.05, 0.25, 0.5 ][ c ] ?? 0.5;
-			fftCode += `	d += textureSampleLevel( oceanDisplacement, smpLinearRepeat, p / ${ f( L ) }, ${ c }, ${ f( level ) } ).xyz * mix( ${ f( floorAmt ) } * smoothstep( 0.0, 0.6, depth ), 1.0, smoothstep( 0.0, ${ f( d0 ) }, depth ) );\n`;
+			fftCode += `	d += textureSampleLevel( oceanDisplacement, smpLinearRepeat, p / ${ f( L ) }, ${ c }, ${ f( level ) } ).xyz * mix( ${ f( floorAmt ) } * smoothstep( 0.0, 0.6, depth ), 1.0, smoothstep( 0.0, ${ f( d0 ) }, depth ) ) * mix( ${ f( SURF_GLASS[ c ] ?? 0.55 ) }, 1.0, smoothstep( 9.0, 22.0, depth ) );\n`;
 
 		}
 

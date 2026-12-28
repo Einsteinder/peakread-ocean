@@ -109,7 +109,7 @@ ${ mode === 'normal' ? `	{
 		// (the lumps only exist on the roller: amp is 0 elsewhere)
 		if ( roller != 0.0 ) {
 		let lumpy = sat( perlin2( vec2f( along * 0.045, mW * 3.7 ) ) * 1.2 + 0.55 );
-		let amp = roller * mix( 0.25, 0.7, lumpy );
+		let amp = roller * mix( 0.12, 0.35, lumpy );
 		let q1 = vec2f( along * 0.28, sx * 0.7 - t * 0.8 );
 		let q2 = vec2f( along * 0.8 + 11.3, sx * 1.6 - t * 1.5 );
 		let eL = 0.25;
@@ -295,7 +295,7 @@ fn shoreBar( along: f32 ) -> ShoreBar {
 // deeper rip channels, where the waves travel faster)
 fn shoreWobble( along: f32 ) -> f32 {
 	return sin( along * 0.029 + 0.7 ) * 0.07 + sin( along * 0.083 + 2.1 ) * 0.035
-		+ sin( along * 0.19 + 0.4 ) * 0.022 + sin( along * 0.37 + 2.6 ) * 0.011
+		+ sin( along * 0.19 + 0.4 ) * 0.01 + sin( along * 0.37 + 2.6 ) * 0.003
 		+ shoreBar( along ).rip * 0.045;
 }
 
@@ -313,7 +313,7 @@ fn shoreWaveAmp( m: f32, along: f32 ) -> f32 {
 	let a2 = sin( along * 0.13 + m * 4.1 + 1.3 - warp * 0.7 );
 	// (plus a shorter ~20 m variation: bores that rise and sag along the crest, more peel sections)
 	let a3 = sin( along * 0.29 + m * 2.3 + warp * 0.5 ) * 0.6 + sin( along * 0.47 + m * 5.9 + 0.8 ) * 0.4;
-	let alongV = a1 * 0.6 + a2 * 0.4 + a3 * 0.28;
+	let alongV = a1 * 0.6 + a2 * 0.4 + a3 * 0.1;
 	return max( shoreP.amplitude * waveSet * ( 1.0 + rnd * shoreP.variation * 0.5 + alongV * shoreP.variation * 0.7 ) * shoreBar( along ).k, 0.02 );
 }
 

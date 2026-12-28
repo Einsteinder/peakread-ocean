@@ -1,6 +1,6 @@
 // The other surfers at the home break. They wait sitting on their boards, take waves in turn,
 // paddle back out, and react to the player letting them go or dropping in on them.
-import { Vector3 } from '../engine/index.js';
+import { Vector3, Quaternion } from '../engine/index.js';
 import { SPRAY } from '../fx/Spray.js';
 import { Rider, v } from './Rider.js';
 import { Etiquette, YOU, THEM } from './Etiquette.js';
@@ -210,16 +210,14 @@ class Local extends Rider {
 
 		}
 
-		this.body.rotation.set( 0, 0, 0 );
-		this.pose( [
+		const bones = [
 			[ 'Spine', 'Spine1', v( 0, 1, 0.1 ) ], [ 'Neck', 'Head', v( 0, 0.95, 0.25 ) ],
 			[ 'L Thigh', 'L Calf', v( 0.62, - 0.25, 0.7 ) ], [ 'L Calf', 'L Foot', v( 0.12, - 1, - 0.1 ) ],
 			[ 'R Thigh', 'R Calf', v( - 0.62, - 0.25, 0.7 ) ], [ 'R Calf', 'R Foot', v( - 0.12, - 1, - 0.1 ) ],
 			[ 'L UpperArm', 'L Forearm', up[ 0 ] ], [ 'L Forearm', 'L Hand', up[ 1 ] ],
 			[ 'R UpperArm', 'R Forearm', up[ 2 ] ], [ 'R Forearm', 'R Hand', up[ 3 ] ],
-		] );
-		this.model.update( dt );
-		this.body.position.set( 0, 0.17 - this.model.world[ this.node( 'Pelvis' ) * 16 + 13 ], - 0.3 );
+		];
+		this.showBody( dt, 'sit', bones, new Quaternion(), ( q ) => new Vector3( 0, 0.17 - this.joint( 'Pelvis', q ).y, - 0.3 ) );
 
 	}
 
