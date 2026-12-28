@@ -47,7 +47,8 @@ export class SurfMode {
 		this.zoom = 1;
 		this.lookIdle = 0;
 		this.heading = Math.PI;
-		this.message = '点击锁定鼠标 · WASD 划水 · 浪到身后点左键起乘';
+		this.fpv = false; // first person view, toggled with V
+		this.message = '点击锁定鼠标 · WASD 划水 · 浪到身后点左键起乘 · V 切视角';
 		this.messageT = 8;
 
 		this.root = new Group();
@@ -77,7 +78,7 @@ export class SurfMode {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
 			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
-			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>Q</kbd>下板</span>';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>V</kbd>第一视角</span><span><kbd>Q</kbd>下板</span>';
 
 		}
 		window.__surf = this;
@@ -176,9 +177,10 @@ export class SurfMode {
 		button( '起乘', 'Space', 'right:12px', 24, 96 );
 		button( '快划', 'ShiftLeft', 'right:12px', 96, 96 );
 		button( '下板', 'KeyQ', 'right:12px', 168, 96 );
+		button( '视角', 'KeyV', 'right:12px', 240, 96 );
 		document.body.appendChild( pad );
 		this.touch = true;
-		this.hud.style.bottom = 'calc(250px + env(safe-area-inset-bottom))';
+		this.hud.style.bottom = 'calc(322px + env(safe-area-inset-bottom))';
 		this.message = '按钮划水 · 浪到身后点「起乘」';
 
 	}
@@ -283,11 +285,20 @@ export class SurfMode {
 		const behind = crests.filter( ( c ) => c.z > p.z - 0.3 ).sort( ( a, b ) => a.z - b.z )[ 0 ];
 		const axis = ( neg, pos ) => ( inp.down( pos ) ? 1 : 0 ) - ( inp.down( neg ) ? 1 : 0 );
 		this.steerCamera( dt );
+		if ( inp.hit( 'KeyV' ) ) {
+
+			this.fpv = ! this.fpv;
+			this.yaw = this.state === 'ride' ? 0 : this.yaw;
+			this.pitch = 0;
+			this.say( this.fpv ? '第一视角' : '第三视角', 2 );
+
+		}
 		const strafe = axis( 'KeyA', 'KeyD' ), fwd = axis( 'KeyS', 'KeyW' );
 		// along the wave, screen right: -x while the camera looks out to sea, +x when turned round
-		const side = - strafe * ( Math.cos( this.yaw ) >= 0 ? 1 : - 1 );
+		const viewAz = this.yaw + ( this.fpv && this.state === 'ride' ? this.heading : 0 );
+		const side = - strafe * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 );
 
-		this.ready = !! behind && behind.z - p.z < 3.6 && this.state === 'paddle';
+		this.ready = !! behind && behind.z - p.z < 3.6 && depth > 0.9 && this.state === 'paddle';
 		if ( this.state === 'paddle' ) {
 
 			// paddle relative to the camera: W goes where it looks
@@ -295,8 +306,10 @@ export class SurfMode {
 			const s = Math.sin( this.yaw ), c = Math.cos( this.yaw ), n = Math.hypot( strafe, fwd ) || 1;
 			this.vx += ( ( s * fwd - c * strafe ) / n * speed - this.vx ) * Math.min( 1, dt * 4 );
 			this.vz += ( ( c * fwd + s * strafe ) / n * speed - this.vz ) * Math.min( 1, dt * 4 );
-			p.x += this.vx * dt;
-			p.z += this.vz * dt;
+			// free water all the way in: only the sand itself stops the board (sliding along it)
+			const dry = ( x, z ) => { const h = this.terrain.heightAt( x, z ); return h > - 0.3 && h > this.terrain.heightAt( p.x, p.z ); };
+			if ( ! dry( p.x + this.vx * dt, p.z ) ) p.x += this.vx * dt;
+			if ( ! dry( p.x, p.z + this.vz * dt ) ) p.z += this.vz * dt;
 			this.phase += dt * ( 2 + Math.hypot( this.vx, this.vz ) * 1.8 );
 			if ( inp.hit( 'Space' ) ) {
 
@@ -307,9 +320,11 @@ export class SurfMode {
 					this.face = Math.max( 0.9, Math.min( 2.2, behind.z - p.z ) );
 					this.dir = side || ( p.x > SPOT_X ? - 1 : 1 );
 					this.rideTime = 0;
+					if ( this.fpv ) this.yaw = this.pitch = 0;
 					this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
 
-				} else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再起乘' );
+				} else if ( depth <= 0.9 ) this.say( '水太浅,往外划一点再起乘' );
+				else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再起乘' );
 
 			}
 
@@ -337,14 +352,15 @@ export class SurfMode {
 				this.vz = 0;
 				p.z = this.lineupZ;
 				p.x = SPOT_X;
+				if ( this.fpv ) this.yaw = this.pitch = 0;
 				this.vx = 0;
 
 			}
 
 		}
 
-		p.x = Math.max( SPOT_X - 45, Math.min( SPOT_X + 45, p.x ) );
-		if ( this.state === 'paddle' ) p.z = Math.max( this.lineupZ - 8, Math.min( this.lineupZ + 14, p.z ) );
+		p.x = Math.max( SPOT_X - 150, Math.min( SPOT_X + 150, p.x ) );
+		if ( this.state === 'paddle' ) p.z = Math.min( this.lineupZ + 60, p.z );
 		if ( this.state === 'ride' && line.length > 1 ) {
 
 			// The read-back is a few frames old and the face is steep: read the profile where this
@@ -393,9 +409,9 @@ export class SurfMode {
 		};
 		const slope = Math.max( - 0.5, Math.min( 0.5, ( at( p.z + 0.8 ) - at( p.z - 0.8 ) ) / 1.6 ) );
 		// turn the board smoothly; idle surfers swing back to face the beach
-		const target = ride ? Math.atan2( this.vx, - 3.5 ) : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : Math.PI;
+		const target = ride ? Math.atan2( this.vx, - 3.5 ) : this.fpv ? this.yaw : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : Math.PI;
 		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
-		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : 5 ) );
+		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : 5 ) );
 		const heading = this.heading;
 		this.root.position.set( p.x, p.y + ( ride ? 0.04 : 0.1 ), p.z );
 		this.root.rotation.set( Math.cos( heading ) > 0 ? - Math.atan( slope ) : Math.atan( slope ), heading, 0, 'YXZ' );
@@ -413,6 +429,8 @@ export class SurfMode {
 		}
 
 		this.model.update( dt );
+		// first person: the lens sits where the head is, so don't draw it
+		for ( const m of this.model.meshes ) if ( m.name === 'skinned:head' ) m.visible = ! this.fpv;
 		if ( ride ) {
 
 			// soles on the deck
@@ -424,7 +442,23 @@ export class SurfMode {
 
 	}
 
+	// eyes of the rider: ahead of the head, so the board and the arms stay in view below
+	placeEyes( dt ) {
+
+		const p = this.pos, ride = this.state === 'ride';
+		const az = this.yaw + ( ride ? this.heading : 0 );
+		const fwd = ride ? 0.12 : 0.3, up = ride ? 1.62 : 0.82;
+		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.0001, dt ) );
+		const cam = this.camera.position;
+		cam.set( p.x + Math.sin( this.heading ) * fwd, this.anchorY + up, p.z + Math.cos( this.heading ) * fwd );
+		const el = - ( ride ? 0.3 : 0.38 ) - this.pitch;
+		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
+
+	}
+
 	placeCamera( dt ) {
+
+		if ( this.fpv ) return this.placeEyes( dt );
 
 		const p = this.pos, ride = this.state === 'ride', q = this.query;
 		const off = ride ? new Vector3( - this.dir * 2.4, 2.0, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
@@ -442,6 +476,7 @@ export class SurfMode {
 		cam.set( p.x + Math.sin( az ) * Math.cos( el ) * dist, this.anchorY + pivot + Math.sin( el ) * dist, p.z + Math.cos( az ) * Math.cos( el ) * dist );
 		const w = q.cpuValid ? q.cpu[ ( this.slot + SAMPLES + 1 ) * 4 ] : 0;
 		if ( Number.isFinite( w ) && cam.y < w + 0.9 ) cam.y = w + 0.9;
+		cam.y = Math.max( cam.y, this.terrain.heightAt( cam.x, cam.z ) + 0.7 );
 		const l = this.lookOff, s = Math.sin( this.yaw ), c = Math.cos( this.yaw );
 		this.camera.lookAt( new Vector3( p.x + l.x * c + l.z * s, this.anchorY + l.y, p.z - l.x * s + l.z * c ) );
 
