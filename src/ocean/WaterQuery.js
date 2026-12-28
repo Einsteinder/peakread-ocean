@@ -1,7 +1,7 @@
 import { G, StorageBuffer, ShaderModule, ComputeKernel, Readback } from '../engine/webgpu.js';
 import { commonModule } from '../engine/render/wgsl/common.js';
 
-export const MAX_QUERIES = 128;
+export const MAX_QUERIES = 256;
 
 // Water surface queries on the GPU.
 //   - slot 0 is always the camera (consumed the same frame by the waterline/underwater passes)
