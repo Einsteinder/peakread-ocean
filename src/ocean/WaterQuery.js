@@ -122,7 +122,7 @@ fn waterQueryHeightAtXZ( p: vec2f ) -> f32 {
 
 	_build() {
 
-		const S = this.surface;
+		const S = this.surface, SH = !! ( S.shore && S.terrain );
 		this.kernel = new ComputeKernel( {
 			label: 'Water Queries',
 			modules: [ this.heightModule ],
@@ -144,7 +144,13 @@ fn main( @builtin( global_invocation_id ) gid: vec3u ) {
 	let hz = waterQueryHeightAtXZ( xz + vec2f( 0.0, e ) );
 	let n = normalize( vec3f( ( h - hx ) / e, 1.0, ( h - hz ) / e ) );
 	let seaFloor = ${ S.terrain ? 'terrainHeightAt( xz )' : '-500.0' };
-	queryResults[ i ] = vec4f( h, n.x, n.z, seaFloor );
+	var side = n.xz;
+${ SH ? `	// points that ask for it (setPoint with surf) get the state of the breaking wave instead of the slope
+	if ( q.z > 0.5 ) {
+		let sw = shoreEvaluateWorld( xz, frame.seaLevel - seaFloor, seaFloor );
+		side = vec2f( sw.foam, sw.breaking );
+	}` : '' }
+	queryResults[ i ] = vec4f( h, side, seaFloor );
 }`,
 		} );
 
@@ -171,10 +177,12 @@ fn main( @builtin( global_invocation_id ) gid: vec3u ) {
 
 	}
 
-	setPoint( i, x, z ) {
+	// surf: read back ( height, whitewater 0..1, breaking progress, floor ) at this point
+	setPoint( i, x, z, surf = false ) {
 
 		this.inputs[ i * 4 ] = x;
 		this.inputs[ i * 4 + 1 ] = z;
+		this.inputs[ i * 4 + 2 ] = surf ? 1 : 0;
 
 	}
 

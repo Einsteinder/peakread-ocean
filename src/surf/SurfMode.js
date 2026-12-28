@@ -18,8 +18,8 @@ export class SurfMode extends Rider {
 		app.shore.variation.value = 0.35; // every wave of a set is worth riding
 		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.35; // low warm sun: long glints and lit spray
 		app.shore.period.value = 12;
-		// the thrown lip reads as a solid slab from the rider's side: thin it out
-		if ( app.breakers.params.sheet ) app.breakers.params.sheet.value = 0.3;
+		// these waves crumble from the crest: no sheet of water thrown clear of the face
+		app.breakers.mesh.visible = false;
 
 		let z = - 45;
 		while ( z < 80 && this.terrain.heightAt( SPOT_X, z ) > - 3.6 ) z += 0.5;
@@ -44,6 +44,7 @@ export class SurfMode extends Rider {
 		this.hud.id = 'surf-hud';
 		this.hud.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:30;padding:8px 16px;border-radius:20px;background:rgba(5,15,25,.55);color:#fff;font:14px system-ui;pointer-events:none;white-space:nowrap';
 		document.body.appendChild( this.hud );
+		this.buildChurn();
 		const css = document.createElement( 'style' );
 		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body:has(.tw-root.is-starting) :is(#surf-hud, #surf-touch, #surf-social), body:has(#loader:not(.tw-hidden)) :is(#surf-hud, #surf-touch, #surf-social) { display:none }';
 		document.head.appendChild( css );
@@ -230,7 +231,7 @@ export class SurfMode extends Rider {
 				if ( this.ready ) {
 
 					// toward the side the board is already angled to
-					this.takeOff( behind.s, side || ( this.vx * sz - this.vz * sx < - 0.5 ? - 1 : 1 ) );
+					this.takeOff( behind.s, side || this.openSide() || 1 );
 					if ( this.fpv ) this.yaw = this.pitch = 0;
 					this.say( '用力划,追上浪!', PADDLE_IN );
 					this.lineup.playerTookOff();
@@ -241,11 +242,23 @@ export class SurfMode extends Rider {
 
 			}
 
+			if ( this.knocked( dt, depth ) ) this.fall( '被白水打翻了!等浪过去,再爬回板上' );
+
+		} else if ( this.state === 'wipe' ) {
+
+			if ( this.wipeStep( dt, surfaceY ) ) this.say( '爬回板上了 · 往外划,躲开溃浪区' );
+
 		} else {
 
 			const before = this.rideTime;
 			this.rideTime += dt;
-			if ( before < PADDLE_IN && this.rideTime >= PADDLE_IN ) this.say( this.touch ? '起乘!◀▶ 沿浪面走 · ▲▼ 上下浪壁' : '起乘!A/D 沿浪面走 · W/S 上下浪壁' );
+			if ( before < PADDLE_IN && this.rideTime >= PADDLE_IN ) {
+
+				// screen left or right of the side that is still open
+				const right = ( this.openSide() || this.dir ) * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 ) < 0;
+				this.say( `起乘!${ right ? '右' : '左' }边浪没溃,按住 ${ this.touch ? right ? '▶' : '◀' : right ? 'D' : 'A' } 跑` );
+
+			}
 			this.rideStep( dt, line, crests, depth, side, fwd );
 			const faded = this.lost > 4 && depth > 6; // a broken wave has no peak to find: keep riding it
 			if ( depth < 0.6 || faded || inp.hit( 'KeyQ' ) ) {
@@ -255,6 +268,11 @@ export class SurfMode extends Rider {
 				this.state = 'paddle';
 				if ( this.fpv ) this.yaw = this.pitch = 0;
 				this.vx = this.vz = this.along = 0;
+
+			} else if ( this.knocked( dt, depth ) ) {
+
+				this.best = Math.max( this.best, this.rideTime );
+				this.fall( `滑了 ${ this.rideTime.toFixed( 1 ) } 秒,被白水打翻 · 要往没溃的一侧跑` );
 
 			}
 
@@ -271,21 +289,89 @@ export class SurfMode extends Rider {
 
 		// next read-back: the travel line, the rider and the lens
 		this.requestLine();
-		q.setPoint( this.slot + SAMPLES, p.x, p.z );
+		q.setPoint( this.slot + SAMPLES, p.x, p.z, true );
 		q.setPoint( this.slot + SAMPLES + 1, this.camera.position.x, this.camera.position.z );
 		q.setPoint( 0, this.camera.position.x, this.camera.position.z );
 
 		this.placeRider( dt, line );
 		this.placeCamera( dt );
+		this.showChurn();
 		this.lineup.update( dt );
 		this.throwSpray( dt );
 
 		this.messageT -= dt;
 		this.hud.textContent = this.messageT > 0 ? this.message
+			: this.state === 'wipe' ? '被卷在水下……'
 			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
 				: depth >= MAX_DEPTH ? '深水区 · 浪还没成形'
 				: this.ready && this.lineup.priority ? `${ this.lineup.priority.name }优先 · 等着就是让浪,起乘就是抢浪`
 				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在点左键或按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+
+	}
+
+	fall( text ) {
+
+		this.wipeOut();
+		this.say( text, 4 );
+
+	}
+
+	// Inside a broken wave the eyes see only churning foam. Two sheets of bubbles, drawn once and
+	// turned against each other, cover the first-person view while the wave rolls over the rider.
+	buildChurn() {
+
+		const n = 512, tile = document.createElement( 'canvas' );
+		tile.width = tile.height = n;
+		const g = tile.getContext( '2d' );
+		for ( let i = 0; i < 520; i ++ ) {
+
+			const big = i < 90, r = big ? 40 + Math.random() * 60 : 3 + Math.random() ** 3 * 26;
+			const x = Math.random() * n, y = Math.random() * n, a = big ? 0.32 : 0.2 + Math.random() * 0.3;
+			const tint = big && i % 3 === 0 ? '70,150,150' : '240,250,248';
+			for ( const ox of [ - n, 0, n ] ) for ( const oy of [ - n, 0, n ] ) { // wraps round the edges
+
+				const cx = x + ox, cy = y + oy;
+				if ( cx + r < 0 || cy + r < 0 || cx - r > n || cy - r > n ) continue;
+				const grad = g.createRadialGradient( cx, cy, 0, cx, cy, r );
+				grad.addColorStop( 0, `rgba(${ tint },${ a })` );
+				grad.addColorStop( 1, `rgba(${ tint },0)` );
+				g.fillStyle = grad;
+				g.fillRect( cx - r, cy - r, r * 2, r * 2 );
+
+			}
+
+		}
+
+		const view = this.foamView = document.createElement( 'canvas' ); // soft foam: a small canvas stretched over the screen
+		view.width = 640;
+		view.height = 360;
+		view.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:24;pointer-events:none;display:none';
+		this.foamPen = view.getContext( '2d' );
+		this.foamTile = this.foamPen.createPattern( tile, 'repeat' );
+		document.body.appendChild( view );
+
+	}
+
+	showChurn() {
+
+		const t = this.wipeTime, on = this.fpv && this.state === 'wipe' && t < 1.7;
+		this.foamView.style.display = on ? 'block' : 'none';
+		if ( ! on ) return;
+		const k = Math.max( 0, Math.min( 1, ( 1.7 - t ) / 0.7 ) ), s = this.wipeSide || 1, g = this.foamPen;
+		this.foamView.style.opacity = k * k * ( 3 - 2 * k );
+		g.setTransform( 1, 0, 0, 1, 0, 0 );
+		g.fillStyle = 'rgb(150,196,194)';
+		g.fillRect( 0, 0, 640, 360 );
+		g.fillStyle = this.foamTile;
+		for ( const [ size, turn, drift ] of [ [ 0.95, 1, 60 ], [ 0.5, - 1.6, 130 ] ] ) {
+
+			g.setTransform( 1, 0, 0, 1, 320, 180 );
+			g.rotate( s * turn * t );
+			g.scale( size * ( 1 + t * 0.25 ), size * ( 1 + t * 0.25 ) );
+			g.translate( s * turn * t * 50, t * drift );
+			g.fillRect( - 1600, - 1600, 3200, 3200 );
+
+		}
 
 	}
 
@@ -297,9 +383,10 @@ export class SurfMode extends Rider {
 		const k = ride ? this.rise / 3 : 0, fwd = 0.3 - 0.18 * k, up = 0.82 + 0.8 * k;
 		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.0001, dt ) );
 		const cam = this.camera.position;
-		cam.set( p.x + Math.sin( this.heading ) * fwd, this.anchorY + up, p.z + Math.cos( this.heading ) * fwd );
+		cam.set( p.x + Math.sin( this.heading ) * fwd, this.anchorY + up - this.down * 1.3, p.z + Math.cos( this.heading ) * fwd );
 		const el = - ( 0.38 - 0.08 * k ) - this.pitch;
 		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
+		if ( this.state === 'wipe' ) this.camera.rotateZ( this.wipeSide * 0.9 * Math.sin( this.wipeTime * 3.4 ) * Math.exp( - this.wipeTime * 0.9 ) );
 
 	}
 
@@ -336,6 +423,7 @@ export class SurfMode extends Rider {
 		cam.y = Math.max( cam.y, this.terrain.heightAt( cam.x, cam.z ) + 0.7 );
 		const l = this.lookOff, s = Math.sin( this.a0 + this.yaw ), c = Math.cos( this.a0 + this.yaw );
 		this.camera.lookAt( new Vector3( p.x + l.x * c + l.z * s, this.anchorY + l.y, p.z - l.x * s + l.z * c ) );
+		if ( this.state === 'wipe' ) this.camera.rotateZ( 0.05 * Math.sin( this.wipeTime * 21 ) * Math.exp( - this.wipeTime * 2.5 ) );
 
 	}
 

@@ -1,4 +1,5 @@
 import { Texture, ShaderModule, commonModule } from '../engine/webgpu.js';
+import { toHalfFloat } from '../engine/math/DataUtils.js';
 
 // Surf-zone foam: the lace texture shared by the shore simulation, and the foam look used by the
 // water shader (hooks called from WaterSurface.fragment and WaterMaterial.shade).
@@ -33,7 +34,8 @@ export function makeLaceTexture( size = 512 ) {
 
 	if ( cachedLace ) return cachedLace;
 	const t0 = performance.now();
-	const data = laceData( size );
+	const fine = new Float32Array( size * size ); // distance channel before rounding to 8 bits
+	const data = laceData( size, fine );
 	const mips = [ { data, width: size, height: size } ];
 	let src = data, s = size;
 	while ( s > 1 ) {
@@ -55,8 +57,26 @@ export function makeLaceTexture( size = 512 ) {
 	}
 
 	// sampled with smpAnisoRepeat (linear, mipmapped, repeat)
-	const tex = new Texture( { label: 'surfLace', width: size, height: size, format: 'rgba8unorm', mips: mips.length, usage: [ 'sample', 'copyDst' ] } );
-	for ( let m = 0; m < mips.length; m ++ ) tex.upload( mips[ m ].data, { mip: m } );
+	const tex = new Texture( { label: 'surfLace', width: size, height: size, format: 'rgba16float', mips: mips.length, usage: [ 'sample', 'copyDst' ] } );
+	// Half floats with an unrounded distance: up close the relief of the whitewater is a gradient of
+	// it, and 8-bit steps drew contour lines all over the foam
+	let level = Float32Array.from( data, ( v, k ) => k % 4 ? v / 255 : fine[ k >> 2 ] );
+	for ( let m = 0, w = size; m < mips.length; m ++, w >>= 1 ) {
+
+		tex.upload( Uint16Array.from( level, toHalfFloat ), { mip: m } );
+		if ( w === 1 ) break;
+		const h = w >> 1, next = new Float32Array( h * h * 4 );
+		for ( let y = 0; y < h; y ++ ) for ( let x = 0; x < h; x ++ ) for ( let c = 0; c < 4; c ++ ) {
+
+			const a = ( 2 * y * w + 2 * x ) * 4 + c, b = a + w * 4;
+			next[ ( y * h + x ) * 4 + c ] = ( level[ a ] + level[ a + 4 ] + level[ b ] + level[ b + 4 ] ) / 4;
+
+		}
+
+		level = next;
+
+	}
+
 	tex.userData = { ms: performance.now() - t0, size };
 	// the same pattern for shaders with no sampler to spare: nearest, read with loads, filtered by
 	// hand (see shoreSimLaceLoad)
@@ -68,7 +88,7 @@ export function makeLaceTexture( size = 512 ) {
 
 }
 
-function laceData( size ) {
+function laceData( size, fine ) {
 
 	const data = new Uint8Array( size * size * 4 );
 	const hash = ( x, y, s ) => {
@@ -213,7 +233,13 @@ function laceData( size ) {
 
 	}
 
-	for ( let k = 0; k < N; k ++ ) data[ k * 4 ] = Math.round( ( D0[ k ] + ( D[ k ] - D0[ k ] ) * sstep( 0.12, 0.45, D0[ k ] ) ) * 255 );
+	for ( let k = 0; k < N; k ++ ) {
+
+		fine[ k ] = D0[ k ] + ( D[ k ] - D0[ k ] ) * sstep( 0.12, 0.45, D0[ k ] );
+		data[ k * 4 ] = Math.round( fine[ k ] * 255 );
+
+	}
+
 	return data;
 
 }
@@ -318,8 +344,10 @@ fn surfFoamFlowLace( q: vec2f, flow: vec2f, salt: f32 ) -> vec4f {
 	return out; // the two weights always add up to 1
 }
 
-fn surfFoamBigAt( qq: vec2f, pflow: vec2f ) -> f32 {
-	return sqrt( surfFoamFlowLace( qq / 6.0, pflow / 6.0, 2.0 ).x );
+// rounded masses with sharp creases between them, 0 in a crease .. 1 on a cap
+fn surfFoamBillow( p: vec3f ) -> f32 {
+	let n = perlin3( p ) * 2.1;
+	return sat( sqrt( n * n + 0.006 ) );
 }
 
 // coverage: total foam amount (0..1, all sources); foam: the default (offshore whitecap) foam;
@@ -345,7 +373,7 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 	var thinPat = 0.0; var thinK = 0.0;
 	var bubPat = 0.0; var bubK = 0.0;
 	// surf look near the beach, the default whitecap look offshore
-	let surf = smoothstep( 7.0, 3.0, a.depth ) * shoreSimInside( shoreSimUvOf( xz ) );
+	let surf = smoothstep( 9.0, 5.0, a.depth ) * shoreSimInside( shoreSimUvOf( xz ) );
 	if ( surf > 0.0 && coverage > 0.04 ) {
 
 		// flow of the water here, from the shore simulation (along the local wave direction)
@@ -358,7 +386,7 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 		// (from the normal of the wave itself: steep ripple facets must not switch the projection,
 		// that drew combs of vertical streaks into the foam on flat water and on the swash)
 		let steep = smoothstep( 0.82, 0.5, a.baseNormal.y );
-		let ww = sat( a.fresh * 1.4 );
+		var ww = sat( a.fresh * 1.4 );
 		// far pixels (a lace cell under a few pixels) only use the pattern's average (see "far" below):
 		// skip the lace and whitewater lump lookups there
 		let farOnly = a.footprint >= 0.12;
@@ -382,38 +410,44 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 		// self-shadowed crevices (a short march toward the sun through the lump field)
 		if ( ww > 0.02 && ! farOnly ) {
 			let L = frame.sunDir;
-			let pq = mix( xz, qv, steep );
-			let pflow = mix( flow, vec2f( 0.0, -0.9 ), steep );
-			let big = surfFoamBigAt( pq, pflow );
-			let mid = sqrt( surfFoamFlowLace( pq / 2.2, pflow / 2.2, 3.0 ).x );
-			lumps = big * 0.6 + mid * 0.4;
-			let A = 0.22; // relief of the lumps (m)
-			reliefPat = big * A + mid * ( A * 0.45 ) + ( 1.0 - lace.x ) * ( A * 0.12 );
+			// The churn is a solid field of rounded masses that the surface cuts through. Any flat
+			// projection stretched them into folds where the front leans over. It travels with the wave
+			// (shore waves run at about 4.5 m/s here) and tumbles down its front.
+			let q3 = vec3f( al, P.y * 1.5 + frame.time * 1.2, dot( xz, dir ) - frame.time * 4.5 );
+			let warp = vec3f( perlin3( q3 * 0.55 ), perlin3( q3 * 0.55 + 31.7 ), 0.0 ) * 0.5;
+			let qb = q3 + warp;
+			let big = surfFoamBillow( qb * 0.85 );
+			let mid = surfFoamBillow( qb * 2.3 + 11.3 );
+			let small = surfFoamBillow( qb * 5.7 + 47.1 ) * smoothstep( 0.09, 0.03, a.footprint );
+			let fizz = surfFoamBillow( qb * 14.0 + 3.9 ) * smoothstep( 0.035, 0.012, a.footprint );
+			lumps = sat( big * 0.55 + mid * 0.35 + small * 0.2 );
+			let A = 0.34; // relief of the lumps (m)
+			reliefPat = big * A + mid * ( A * 0.42 ) + small * ( A * 0.2 ) + fizz * ( A * 0.08 ) + ( 1.0 - lace.x ) * ( A * 0.04 );
+			// the edge of the churn is torn by its lumps into fingers and patches, it never fades out evenly
+			ww = smoothstep( 0.0, 0.3, a.fresh * 1.55 - ( 1.0 - lumps ) * 0.95 - lace.x * 0.2 );
 			wwRelief = reliefPat * ww;
-			// the sun direction in the pattern's coordinates, and its elevation above the local surface
-			let Lp = mix( L.xz, vec2f( dot( L.xz, tangent ), L.y * 1.1 ), steep );
-			let Ld = Lp / max( length( Lp ), 1e-3 );
+			// the sun direction along the surface, in the field's coordinates
+			let Ls = L - a.normal * dot( L, a.normal );
+			let Ld = vec3f( dot( Ls.xz, tangent ), Ls.y * 1.5, dot( Ls.xz, dir ) ) / max( length( Ls ), 1e-3 );
 			let NdL = dot( a.normal, L );
 			let tanE = NdL / max( length( L - a.normal * NdL ), 0.05 );
 			var occ = 0.0;
-			let steps = array<f32, 3>( 0.14, 0.34, 0.7 );
+			let steps = array<f32, 3>( 0.12, 0.28, 0.55 );
 			for ( var i = 0; i < 3; i++ ) {
 				let d = steps[ i ];
-				let hk = surfFoamBigAt( pq + Ld * d, pflow );
+				let hk = surfFoamBillow( ( qb + Ld * d ) * 0.85 );
 				occ = max( occ, smoothstep( 0.0, 0.05, ( hk - big ) * A - tanE * d ) );
 			}
 			wwShadow = 1.0 - occ * mix( 0.85, 0.7, steep );
 			// crevices between the lumps: occluded from the sky too
-			wwCav = mix( 0.5, 1.0, smoothstep( 0.05, 0.75, lumps ) );
+			wwCav = mix( 0.3, 1.0, smoothstep( 0.05, 0.75, lumps ) );
 		}
 
 		// --- whitewater: the aerated mass of a roller / plunge / swash front. Dense and opaque, its
 		// surface boiling: lumps with shaded crevices between them, bubble clusters on each; it only
 		// tears (and shows water through) at its edges.
 		let boil = lace.x * 0.7 + lace.z * 0.3;
-		// (the edge of the churn is torn by its lumps: ragged fingers, not a clean boundary)
-		let wwEdge = smoothstep( 0.25, 0.75, ww * 1.35 - boil * 0.3 - ( 1.0 - lumps ) * 0.5 );
-		let whitewater = ( ww * 0.25 + wwEdge * 0.75 ) * ( ( 1.0 - boil ) * 0.12 + 0.88 );
+		let whitewater = ww * ( ( 1.0 - boil ) * 0.12 + 0.88 );
 
 		// --- foam carried by the water: a lacy web of bubble strands and clusters around holes. With
 		// more foam the strands widen into a mat; as it spreads and thins it tears into filaments.
@@ -460,6 +494,8 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 // sky ambient, darker in the dips of the bubbly relief, glowing at thin edges when backlit.
 fn surfFoamLight( info: SurfFoamInfo, N: vec3f, L: vec3f, V: vec3f, sun: vec3f, P: vec3f ) -> vec3f {
 	let ww = info.ww;
+	// light scattered many times between the bubbles comes out whiter than a low sun
+	let sunW = mix( sun, vec3f( dot( sun, vec3f( 0.2126, 0.7152, 0.0722 ) ) ), ww * 0.5 );
 	let cavity = info.cavity;
 	// relief normal from the screen-space gradient of the height (Mikkelsen surface gradient): the
 	// thin-foam relief (in units of ~3 cm) plus the whitewater lumps (m)
@@ -491,8 +527,8 @@ fn surfFoamLight( info: SurfFoamInfo, N: vec3f, L: vec3f, V: vec3f, sun: vec3f, 
 	// as dark and as blue as the open sky alone would make it
 	let sky = frame.skyIrradiance;
 	let skyGrey = vec3f( dot( sky, vec3f( 0.2126, 0.7152, 0.0722 ) ) );
-	let amb = mix( sky, skyGrey, ww * 0.35 ) * ao + sun * ( ww * 0.05 ) * ao;
-	return ( sun * ( diff * mix( 1.0, sqrt( cavity ), ww ) / PI + transCol * trans ) + amb ) * 0.86;
+	let amb = mix( sky, skyGrey, ww * 0.2 ) * ao + sunW * ( ww * 0.05 ) * ao;
+	return ( sunW * ( diff * mix( 1.0, sqrt( cavity ), ww ) / PI + transCol * trans ) + amb ) * mix( 0.86, 0.66, ww );
 }
 `;
 

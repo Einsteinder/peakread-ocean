@@ -114,9 +114,11 @@ class Local extends Rider {
 			this.rideTime += dt;
 			this.rideStep( dt, line, crests, depth, this.dir, Math.sin( this.rideTime * 1.7 ) );
 			if ( this.rideTime > this.rideFor || depth < 1.1 || ( this.lost > 2 && depth > 5 ) ) this.stopRide();
+			else if ( this.knocked( dt, depth ) ) this.wipeOut();
 			else if ( line.length > 1 ) this.rideHeight( dt, line );
 
-		} else {
+		} else if ( this.state === 'wipe' ) this.wipeStep( dt, Number.isFinite( water ) ? water : p.y );
+		else {
 
 			let tx = 0, tz = 0, speed = 0;
 			const back = crests.filter( ( c ) => c.s > - 0.3 )[ 0 ];
@@ -136,7 +138,7 @@ class Local extends Rider {
 					this.wave = false;
 					this.lastRide = time;
 					this.rideFor = 7 + Math.random() * 4;
-					this.takeOff( back.s, side > 0 ? - 1 : 1 );
+					this.takeOff( back.s, this.openSide() || ( side > 0 ? - 1 : 1 ) );
 
 				}
 
@@ -167,13 +169,14 @@ class Local extends Rider {
 				p.z += this.vz * dt;
 				this.phase += dt * ( 2 + Math.hypot( this.vx, this.vz ) * 1.8 );
 				if ( Number.isFinite( water ) ) p.y += ( water - p.y ) * Math.min( 1, dt * 18 );
+				if ( this.knocked( dt, depth ) ) this.wipeOut();
 
 			}
 
 		}
 
 		this.requestLine();
-		q.setPoint( this.slot + SAMPLES, p.x, p.z );
+		q.setPoint( this.slot + SAMPLES, p.x, p.z, true );
 		if ( this.state === 'sit' ) this.placeSitting( dt, player );
 		else this.placeRider( dt, line );
 		if ( this.state === 'ride' && Math.hypot( p.x - player.pos.x, p.z - player.pos.z ) < 90 ) this.throwSpray( dt );

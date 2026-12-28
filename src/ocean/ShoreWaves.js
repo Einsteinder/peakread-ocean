@@ -109,7 +109,7 @@ ${ mode === 'normal' ? `	{
 		// (the lumps only exist on the roller: amp is 0 elsewhere)
 		if ( roller != 0.0 ) {
 		let lumpy = sat( perlin2( vec2f( along * 0.045, mW * 3.7 ) ) * 1.2 + 0.55 );
-		let amp = roller * mix( 0.12, 0.35, lumpy );
+		let amp = roller * mix( 0.16, 0.4, lumpy );
 		let q1 = vec2f( along * 0.28, sx * 0.7 - t * 0.8 );
 		let q2 = vec2f( along * 0.8 + 11.3, sx * 1.6 - t * 1.5 );
 		let eL = 0.25;
@@ -161,7 +161,7 @@ ${ mode === 'normal' ? `	{
 	// lace in others (different for every wave, drifting slowly along it)
 	var wwPatch = 0.0;
 	if ( s0.z * env != 0.0 ) { wwPatch = smoothstep( -0.5, 0.45, perlin2( vec2f( along * 0.06 + frame.time * 0.05, m * 2.9 + 0.4 ) ) ); }
-	o.disp = disp; o.nShore = nShore; o.env = env; o.foam = s0.z * env * mix( 0.3, 1.0, wwPatch ); o.breaking = s0.w; o.u = u; o.dir = dir;
+	o.disp = disp; o.nShore = nShore; o.env = env; o.foam = s0.z * env * mix( 0.65, 1.0, wwPatch ); o.breaking = s0.w; o.u = u; o.dir = dir;
 	o.exposure = exposure; o.swashLevel = swashLevel; o.swashCovered = select( 0.0, 1.0, covered ); o.thick = thick;
 	o.swashFoam = swashFoam; o.runup = swr.Rt; o.inland = swr.inland; o.dRdt = dRdt; o.tau = swr.tau;
 	o.flow = dir * uFlow; o.flowSpeed = uFlow; o.face = face; o.roller = roller;
@@ -184,7 +184,7 @@ export class ShoreWaves {
 			// fraction of the break depth over which the lip plunges. Also sets how fast the breaking state
 			// changes along a crest whose height varies: wide enough that a broken section joins the clean
 			// face through a shoulder where the lip is still falling (peeling), not a vertical cut
-			breakSpan: [ 'f32', 0.13 ],
+			breakSpan: [ 'f32', 0.2 ],
 			curl: [ 'f32', 1.0 ],
 			runup: [ 'f32', 1.0 ],
 			enabled: [ 'f32', 1.0 ],
@@ -332,7 +332,7 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 	P.yc = P.Ash * 2.0 * ( 1.0 - P.meanP ) * P.crestPeak; // crest height
 	P.yt = P.Ash * -2.0 * P.meanP * P.crestPeak; // trough level
 	P.H = P.yc - P.yt;
-	P.wBore = smoothstep( 0.85, 1.35, P.b );
+	P.wBore = smoothstep( 0.35, 1.3, P.b );
 	P.Xi = P.H * 0.8; // lip throw at impact
 	// bore height, limited by the depth and fading out in the last few decimetres
 	P.Hb = min( P.H * 0.6, max( d, 0.0 ) * 0.75 ) * ( smoothstep( 0.0, 0.3, d ) * 0.7 + 0.3 );
@@ -348,31 +348,24 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 // Whitewater made by the breaking wave at xi (m): the horizontal position relative to the crest's
 // rest position, positive shoreward (a parcel's own position, or a fixed world point: the shore
 // simulation deposits it where the water actually is, not where the parcel rests).
-//  * nothing at all while the lip is in the air: the face and the lip are clear, glassy water
-//  * the lip lands in the trough at the plunge point (b ~ 0.9, xi = Xi): whitewater appears there
-//    and spreads out from it while the tube collapses behind it
-//  * the collapsed tube becomes the roller: whitewater over the front and top of the bore,
-//    shedding foam behind it (carried on by ShoreSim)
+//  * the crest starts to crumble (b ~ 0.15) and the whitewater spills down the face
+//  * it reaches the foot (b ~ 1) and is now the roller: whitewater over the front and top of the
+//    bore, shedding foam behind it (carried on by ShoreSim)
 // whitewater over the face after the plunge: s = 0 at the crest .. 1 at the foot of the face
 fn shoreFaceFill( b: f32, s: f32 ) -> f32 {
-	// the foot turns white first (where the lip lands), the top of the face last: along a peeling
-	// crest the edge of the broken section slants down and forward instead of standing vertical
-	let k = ( 1.0 - s ) * 0.45;
-	return smoothstep( k + 0.9, k + 1.08, b );
+	// the crest crumbles first and the whitewater tumbles down the face to its foot: along a
+	// peeling crest the edge of the broken section slants back up to the top of the clean face
+	let k = s * 0.55;
+	return smoothstep( k + 0.12, k + 0.45, b );
 }
 
 fn shoreWhitewater( xi: f32, lam: f32, P: ShoreBreak ) -> f32 {
-	let landed = smoothstep( 0.86, 0.99, P.b );
-	let spread = sat( ( P.b - 0.9 ) / 0.45 );
-	let reach = P.Xi * 0.25 + spread * ( P.Xi * 0.9 + 1.0 ); // radius around the plunge point
-	let impact = landed * smoothstep( reach, reach * 0.6, abs( xi - P.Xi ) ) * ( 1.0 - smoothstep( 1.4, 1.9, P.b ) );
 	let toe = P.Xc + P.Wt;
-	// the collapsing tube turns white from its foot (next to the plunge point) up to the crest
 	let faceFill = shoreFaceFill( P.b, sat( ( xi - P.Xc ) / max( P.Wt, 0.05 ) ) );
-	let ahead = exp( ( xi - toe ) * -3.0 ) * P.wBore;
-	let behind = exp( ( P.Xc - xi ) / lam * -16.0 ) * P.wBore;
-	let roller = select( select( max( faceFill, P.wBore ), behind, xi < P.Xc ), ahead, xi > toe );
-	return sat( max( impact, roller ) );
+	let ahead = exp( ( xi - toe ) * -3.0 ) * shoreFaceFill( P.b, 1.0 );
+	let behind = exp( ( P.Xc - xi ) / lam * -16.0 ) * shoreFaceFill( P.b, 0.0 );
+	let roller = select( select( faceFill, behind, xi < P.Xc ), ahead, xi > toe );
+	return sat( roller );
 }
 
 // the cross-section for break parameters P (see shoreBreakParams)
@@ -418,7 +411,7 @@ fn shoreProfile( u: f32, lam: f32, P: ShoreBreak, withFoam: bool ) -> ShoreProfi
 		// the clear, concave face of a plunging wave (WaterSurface keeps the foam carried by the water off it)
 		r.face = select( 0.0, 1.0, onFace ) * smoothstep( -0.4, 0.0, P.b ) * ( 1.0 - faceFill );
 		// turbulent relief of the whitewater roller (m): its front and the top it tumbles over
-		r.roller = select( exp( u * -25.0 ), select( 0.0, 1.0, inFace ), front ) * P.wBore * P.Hb * wC;
+		r.roller = select( exp( u * -25.0 ) * shoreFaceFill( P.b, 0.0 ), select( 0.0, faceFill * smoothstep( 1.0, 0.85, - u / uf ), inFace ), front ) * P.Hb * wC;
 	}
 	return r;
 }

@@ -15,6 +15,7 @@ export const v = ( x, y, z ) => new Vector3( x, y, z ).normalize();
 // up, feet swept under into a crouch, then stand. `rise` runs 0 prone, 1 pressed up, 2 crouch, 3 standing
 export const PADDLE_IN = 1.15;
 const RISE = [ [ PADDLE_IN, 0 ], [ PADDLE_IN + 0.28, 1 ], [ PADDLE_IN + 0.36, 1 ], [ PADDLE_IN + 0.72, 2 ], [ PADDLE_IN + 1.2, 3 ] ];
+export const WIPE = 2.8; // seconds from being knocked off by whitewater to lying on the board again
 const smooth = ( t ) => t * t * ( 3 - 2 * t );
 function riseAt( time ) {
 
@@ -42,7 +43,8 @@ export class Rider {
 		this.terrain = app.terrainData;
 		this.query = app.query;
 		this.samples = samples;
-		this.slot = this.query.allocate( name, samples + 1 + extra );
+		this.slot = this.query.allocate( name, samples + 3 + extra );
+		this.beside = this.slot + samples + 1 + extra; // two points along the crest, one each way
 		this.pos = new Vector3();
 		this.state = 'paddle';
 		this.vx = 0; // velocity on the water
@@ -59,6 +61,10 @@ export class Rider {
 		this.face = 1.6; // metres ahead of the crest
 		this.rideTime = 0;
 		this.lost = 0;
+		this.wipeTime = 0;
+		this.down = 0; // how deep the surfer is held under, m
+		this.churn = 0; // seconds spent in whitewater
+		this.calm = 0; // seconds before whitewater can knock them over again
 		this.phase = 0;
 		this.heading = Math.PI;
 		this.root = new Group();
@@ -220,7 +226,7 @@ export class Rider {
 	throwSpray( dt ) {
 
 		const spray = this.app.spray;
-		if ( ! spray ) return;
+		if ( ! spray || this.state === 'wipe' ) return;
 		const p = this.pos, h = this.heading, fx = Math.sin( h ), fz = Math.cos( h );
 		const ride = this.state === 'ride' && this.rise > 1.5;
 		const hard = this.state === 'ride' && this.rideTime < PADDLE_IN;
@@ -294,6 +300,117 @@ export class Rider {
 
 		const p = this.pos;
 		for ( let i = 0; i < this.samples; i ++ ) this.query.setPoint( this.slot + i, p.x + this.sea.x * ( FROM + i * STEP ), p.z + this.sea.z * ( FROM + i * STEP ) );
+		for ( const i of [ 0, 1 ] ) this.query.setPoint( this.beside + i, p.x + this.sea.z * ( i ? - 9 : 9 ), p.z - this.sea.x * ( i ? - 9 : 9 ), true );
+
+	}
+
+	// whitewater where the rider is (0..1), from the point read back at the board
+	whitewater() {
+
+		const q = this.query, w = q.cpuValid ? q.cpu[ ( this.slot + this.samples ) * 4 + 1 ] : 0;
+		return Number.isFinite( w ) ? w : 0;
+
+	}
+
+	// does the whitewater take them now? Lying or sitting it hits at once; standing there is a
+	// moment to run for the open face
+	knocked( dt, depth ) {
+
+		this.calm = Math.max( 0, this.calm - dt );
+		const inside = depth > 0.9 && ! this.calm && this.whitewater() > 0.35;
+		this.churn = inside ? this.churn + dt : Math.max( 0, this.churn - dt * 1.5 );
+		return this.churn > ( this.state === 'ride' ? 0.75 : 0.08 );
+
+	}
+
+	// which way along the crest the wave has broken less (1 or -1), 0 when both are alike
+	openSide() {
+
+		const q = this.query, b = ( i ) => q.cpu[ ( this.beside + i ) * 4 + 2 ];
+		const d = q.cpuValid ? b( 1 ) - b( 0 ) : 0;
+		return Math.abs( d ) > 0.03 ? Math.sign( d ) : 0;
+
+	}
+
+	wipeOut() {
+
+		this.state = 'wipe';
+		this.wipeTime = this.churn = this.along = this.turn = this.steer = this.rise = 0;
+		this.wipeSide = Math.random() < 0.5 ? - 1 : 1;
+		const c = Math.sqrt( 9.81 * Math.max( 0.5, - this.terrain.heightAt( this.pos.x, this.pos.z ) ) );
+		this.vx = - this.sea.x * c * 0.7;
+		this.vz = - this.sea.z * c * 0.7;
+		this.splash( 1 );
+
+	}
+
+	splash( k ) {
+
+		if ( ! this.app.spray ) return;
+		const at = new Vector3( this.pos.x, this.pos.y + 0.2, this.pos.z );
+		this.app.spray.emit( at, new Vector3( this.vx * 0.5, 2.6 * k, this.vz * 0.5 ), 450 * k, 0.006, SPRAY.DROPLET, { spread: 2.4, jitter: 0.5, life: 1.1 } );
+		this.app.spray.emit( at, new Vector3( this.vx * 0.5, 1.5 * k, this.vz * 0.5 ), 50 * k, 0.05, SPRAY.SPRAY, { spread: 1.4, jitter: 0.5, life: 0.8 } );
+
+	}
+
+	// dragged toward the beach under the whitewater, let go as it passes. true when it is over
+	wipeStep( dt, water ) {
+
+		const p = this.pos, before = this.wipeTime;
+		this.wipeTime += dt;
+		const t = this.wipeTime, floor = this.terrain.heightAt( p.x, p.z );
+		const drag = Math.exp( - dt * ( floor > - 0.9 ? 6 : 0.9 ) );
+		this.vx *= drag;
+		this.vz *= drag;
+		p.x += this.vx * dt;
+		p.z += this.vz * dt;
+		p.y += ( water - p.y ) * Math.min( 1, dt * 18 );
+		const under = Math.sin( Math.PI * Math.min( 1, t / 2.2 ) );
+		this.down = Math.max( 0, Math.min( 1.1, p.y - floor - 0.45 ) ) * under;
+		if ( before < 2 && t >= 2 ) this.splash( 0.35 );
+		if ( t < WIPE ) return false;
+		this.state = 'paddle';
+		this.vx = this.vz = this.down = 0;
+		this.calm = 2;
+		return true;
+
+	}
+
+	// limbs thrown about, then reaching for the board
+	poseTumble() {
+
+		const t = this.wipeTime * 7, k = Math.max( 0.25, 1 - this.wipeTime / WIPE );
+		const s = ( a, b = 0 ) => Math.sin( t * a + b ) * k;
+		return [
+			[ 'Spine', 'Spine1', v( s( 0.5 ) * 0.4, 0.9, 0.25 + s( 0.7, 1 ) * 0.4 ) ],
+			[ 'Neck', 'Head', v( s( 0.6, 2 ) * 0.3, 0.9, 0.1 ) ],
+			[ 'L UpperArm', 'L Forearm', v( 0.8, 0.3 + s( 1 ), s( 0.8, 1 ) ) ], [ 'L Forearm', 'L Hand', v( 0.4, 0.5 + s( 1.1, 0.8 ), 0.4 + s( 0.9 ) ) ],
+			[ 'R UpperArm', 'R Forearm', v( - 0.8, 0.3 + s( 0.9, 2.4 ), s( 1, 3 ) ) ], [ 'R Forearm', 'R Hand', v( - 0.4, 0.5 + s( 1, 3.1 ), 0.4 + s( 1.1, 2 ) ) ],
+			[ 'L Thigh', 'L Calf', v( 0.3, - 0.8, 0.35 + s( 0.8, 0.5 ) * 0.7 ) ], [ 'L Calf', 'L Foot', v( 0.1, - 0.8, - 0.5 + s( 0.9 ) * 0.4 ) ],
+			[ 'R Thigh', 'R Calf', v( - 0.3, - 0.8, 0.35 - s( 0.8, 0.5 ) * 0.7 ) ], [ 'R Calf', 'R Foot', v( - 0.1, - 0.8, - 0.5 - s( 0.9 ) * 0.4 ) ],
+		];
+
+	}
+
+	// the board flips away on its leash while the surfer rolls under water beside it
+	placeWipe( dt ) {
+
+		const p = this.pos, t = this.wipeTime, side = this.wipeSide;
+		this.slope = 0;
+		this.float = 0.07;
+		this.root.position.set( p.x, p.y + this.float, p.z );
+		this.root.rotation.set( 0, this.heading, 0, 'YXZ' );
+		const loose = Math.sin( Math.PI * Math.min( 1, t / WIPE ) );
+		this.board.position.set( side * 1.3 * loose, 0.12 * loose, - 0.5 * loose );
+		this.board.rotation.set( - 0.7 * loose * Math.cos( t * 2.2 ), side * 1.3 * loose, side * Math.PI * 2 * smooth( Math.min( 1, t / 1.5 ) ), 'YXZ' );
+		if ( ! this.model ) return;
+		const over = Math.PI * 2 * smooth( Math.min( 1, t / 1.9 ) );
+		const turn = euler( over, side * 0.6 * loose, side * 0.9 * loose ).multiply( PRONE );
+		// back on the surface face down, reaching for the board
+		const bones = mixBones( this.poseTumble(), this.poseProne(), smooth( Math.max( 0, Math.min( 1, ( t - 1.4 ) / 0.8 ) ) ) );
+		this.showBody( dt, 'wipe', bones, turn, ( q ) => this.joint( 'Pelvis', q ).multiplyScalar( - 1 ).add( new Vector3( 0, 0.02 - this.down, - 0.1 - 0.7 * smooth( Math.max( 0, t - WIPE + 1 ) ) ) ) );
+		// seen from inside, the tumbling body would only black out the view
+		for ( const m of this.model.meshes ) m.visible = ! this.fpv;
 
 	}
 
@@ -325,7 +442,7 @@ export class Rider {
 		if ( up ) this.face = Math.max( 1.35, Math.min( 3.2, this.face + fwd * dt * 1.6 ) );
 		else this.face += ( Math.max( 1.5, Math.min( 2.4, this.face ) ) - this.face ) * Math.min( 1, dt * 2.5 );
 		// straight in until the feet are down, then along the wave
-		this.along += ( ( up ? this.dir * ( side ? 5 : 3.2 ) : 0 ) - this.along ) * Math.min( 1, dt * 3 );
+		this.along += ( ( up ? this.dir * ( side ? 6.5 : 3.5 ) : 0 ) - this.along ) * Math.min( 1, dt * 3 );
 		// shoreward with the wave (closing on the wanted spot on its face) and along the crest
 		const fix = ( this.gap - this.face ) * Math.min( 1, dt * 8 );
 		this.gap -= fix;
@@ -351,6 +468,9 @@ export class Rider {
 
 	placeRider( dt, line ) {
 
+		if ( this.state === 'wipe' ) return this.placeWipe( dt );
+		this.board.position.set( 0, 0, 0 );
+		this.board.rotation.set( 0, 0, 0 );
 		const p = this.pos, ride = this.state === 'ride';
 		const lag = ride ? Math.hypot( this.vx, this.vz ) * 0.07 : 0;
 		const rises = line.length > 1 ? Math.max( - 0.7, Math.min( 0.7, ( profile( line, lag + 0.7 ) - profile( line, lag - 0.7 ) ) / 1.4 ) ) : 0;
@@ -401,7 +521,7 @@ export class Rider {
 		}
 
 		// first person: the lens sits where the head is, so don't draw it
-		for ( const m of this.model.meshes ) if ( m.name === 'skinned:head' ) m.visible = ! this.fpv;
+		for ( const m of this.model.meshes ) m.visible = ! this.fpv || m.name !== 'skinned:head';
 
 	}
 

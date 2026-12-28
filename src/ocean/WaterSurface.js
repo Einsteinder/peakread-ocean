@@ -338,7 +338,7 @@ ${ SH ? /* wgsl */`
 		foamSum += shoreFoam * ${ SIM ? '0.55' : '1.0' };
 		// the roller and the water behind the plunge point are full of bubbles, decaying behind the
 		// bore with the foam it sheds; the clear face of a plunging wave is not
-		aeration += sat( shoreFoam * 1.2 + simFoam * 0.7 ) * ( 1.0 - face ) * smoothstep( -0.1, 0.3, depth );
+		aeration += sat( shoreFoam * shoreFoam * 1.2 + simFoam * 0.7 ) * ( 1.0 - face ) * smoothstep( -0.1, 0.3, depth );
 	}` : /* wgsl */`
 	normal = normalize( vec3f( - slopes.x, 1.0, - slopes.y ) );` }
 

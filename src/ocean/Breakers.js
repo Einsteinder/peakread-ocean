@@ -388,11 +388,6 @@ fn breakersPlunge( C: BrkCtx, r: f32, r2: f32 ) -> BrkPN {
 	return BrkPN( select( f.p + f.n * 0.04, inTrough, open ), select( f.n, vec3f( 0.0, 1.0, 0.0 ), open ) );
 }
 
-// the leading edge of the falling lip
-fn breakersTipAt( C: BrkCtx, r: f32 ) -> vec3f {
-	return C.root + C.d3 * ( C.Xi * C.q * ( r * 0.12 + 0.88 ) ) - vec3f( 0.0, 1.0, 0.0 ) * ( C.Yi * C.q * C.q );
-}
-
 fn breakersAlong( C: BrkCtx, r: f32 ) -> vec3f {
 	return C.tg * ( ( r - 0.5 ) * ${ f( this.spacing * 1.15 ) } );
 }
@@ -429,9 +424,9 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 	let C = BrkCtx( root, d3, tg, Yi, Wt, wB, trough, xr, Xi, q );
 
 	// ---- stages of the breaker (weights 0..1)
-	let lipShed = smoothstep( 0.5, 0.75, b ) * ( 1.0 - smoothstep( 0.86, 0.93, b ) );
-	// the splash-up is a fast burst (~0.15-0.2 s) as the lip hits the trough; its mist lingers
-	let impact = smoothstep( 0.87, 0.92, b ) * ( 1.0 - smoothstep( 1.0, 1.14, b ) );
+	let lipShed = smoothstep( 0.15, 0.4, b ) * ( 1.0 - smoothstep( 0.9, 1.2, b ) );
+	// the whitewater reaches the trough: a low, uneven splash-up; its mist lingers
+	let impact = smoothstep( 0.7, 0.95, b ) * ( 1.0 - smoothstep( 1.05, 1.4, b ) );
 	let haze = smoothstep( 0.9, 1.0, b ) * ( 1.0 - smoothstep( 1.2, 1.5, b ) );
 	let spit = smoothstep( 0.98, 1.08, b ) * ( 1.0 - smoothstep( 1.15, 1.3, b ) );
 	let roller = smoothstep( 1.05, 1.3, b ) * smoothstep( 0.06, 0.25, Hb );
@@ -440,9 +435,9 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 
 	// ---- drops and ligaments (ballistic)
 	let n0 = breakersCount( lipShed * 9.0 * E, gainD, seed, 1u ); // drops off the lip
-	let n1 = n0 + breakersCount( lipShed * 5.0 * E, gainD, seed, 2u ); // ligaments off the lip
-	let n2 = n1 + breakersCount( impact * 240.0 * E, gainD, seed, 3u ); // splash-up drops
-	let n3 = n2 + breakersCount( impact * 90.0 * E, gainD, seed, 4u ); // splash-up ligaments (torn strands)
+	let n1 = n0 + breakersCount( lipShed * 2.0 * E, gainD, seed, 2u ); // ligaments off the lip
+	let n2 = n1 + breakersCount( impact * 14.0 * E, gainD, seed, 3u ); // splash-up drops
+	let n3 = n2 + breakersCount( impact * 3.0 * E, gainD, seed, 4u ); // splash-up ligaments (torn strands)
 	let n4 = n3 + breakersCount( roller * 45.0 * Eb, gainD, seed, 5u ); // roller front (breaks up its silhouette)
 	let n5 = n4 + breakersCount( clash * 40.0 * Eb, gainD, seed, 6u ); // bore / backwash collision
 	let n6 = n5 + breakersCount( drift * 24.0 * Hc, gainD, seed, 7u ); // spindrift
@@ -461,11 +456,12 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 			let isRol = j < n4;
 			let isCl = j < n5;
 			let lig = ( j >= n0 && j < n1 ) || ( j >= n2 && j < n3 );
-			// lip: moving with the jet (thrown forward a little faster than the wave, falling)
-			let vLip = d3 * ( c * ( r2 * 0.2 + 1.05 ) ) - up * ( q * sqrt( Yi * ${ f( 2 * GRAVITY ) } ) * ( r3 * 0.3 + 0.7 ) ) + tg * ( ( r4 - 0.5 ) * 0.6 );
+			// crumbling crest: tossed forward a little faster than the wave
+			let fl = breakersFacePoint( C, r1 * r1 * 0.35 );
+			let vLip = d3 * ( c * ( r2 * 0.2 + 1.0 ) ) + up * ( r3 * 1.3 + 0.2 ) + tg * ( ( r4 - 0.5 ) * 0.6 );
 			// splash-up: most drops stay low, some reach ~1.3 H; thrown up and forward, out of the surface
 			let pl = breakersPlunge( C, r1, r2 );
-			let vUp = sqrt( Hc * ( r3 * r3 * 1.0 + 0.3 ) * ${ f( 2 * GRAVITY ) } );
+			let vUp = sqrt( Hc * ( r3 * r3 * 0.4 + 0.04 ) * ${ f( 2 * GRAVITY ) } );
 			let vImp = up * vUp + pl.n * ( r4 * 1.5 ) + d3 * ( c * ( r2 * 0.6 + 0.15 ) - 0.3 ) + tg * ( ( r4 - 0.5 ) * 2.0 );
 			// roller: tossed forward and up by the tumbling front (from its upper part)
 			let fr = breakersFacePoint( C, r1 * r1 * 0.7 ); // mostly from the tumbling top
@@ -475,7 +471,7 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 			let vCl = up * ( ( r3 * 1.6 + 0.8 ) * sqrt( Hb / 0.4 ) ) + d3 * ( r2 * 2.0 - 0.6 ) + tg * ( ( r4 - 0.5 ) * 1.5 );
 			// spindrift: fine drops blown back over the crest
 			let vDr = d3 * ( - ( offshore * ( r2 * 0.3 + 0.35 ) ) ) + up * ( r3 * 1.5 + 0.8 ) + tg * ( ( r4 - 0.5 ) * 0.5 );
-			let p = select( select( select( select( root + up * 0.04, fc.p + fc.n * 0.03, isCl ), fr.p + fr.n * 0.03, isRol ), pl.p, isImp ), breakersTipAt( C, r1 ), isLip ) + breakersAlong( C, r0 );
+			let p = select( select( select( select( root + up * 0.04, fc.p + fc.n * 0.03, isCl ), fr.p + fr.n * 0.03, isRol ), pl.p, isImp ), fl.p + fl.n * 0.03, isLip ) + breakersAlong( C, r0 );
 			let v = select( select( select( select( vDr, vCl, isCl ), vRol, isRol ), vImp, isImp ), vLip, isLip );
 			// radius (m): drops of a few mm (smaller off the roller, finest in the spindrift), ligaments ~1-2 cm
 			// heavy-tailed drop sizes (many fine drops, a few big ones): r = r0 (1 - u)^-0.7
@@ -488,9 +484,9 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 	}
 
 	// ---- dense spray (clouds of drops: the white of the splash-up), a puff out of the barrel
-	let c0 = breakersCount( impact * 110.0 * E, gain, seed, 21u );
-	let c1 = c0 + breakersCount( spit * 10.0 * E, gain, seed, 22u );
-	let c2 = c1 + breakersCount( roller * 0.6 * Eb, gain, seed, 23u ); // (rare: a row of them reads as cotton puffs)
+	let c0 = breakersCount( impact * 5.0 * E, gain, seed, 21u );
+	let c1 = c0 + breakersCount( spit * 1.0 * E, gain, seed, 22u );
+	let c2 = c1 + breakersCount( roller * 4.0 * Eb, gain, seed, 23u ); // (few: a row of them reads as cotton puffs)
 	let c3 = c2 + breakersCount( clash * 2.0 * Eb, gain, seed, 24u );
 	if ( c3 > 0u ) {
 		let base = sprayReserve( c3 );
@@ -511,7 +507,7 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 			// falling back as curtains
 			let pl = breakersPlunge( C, r1, r3 );
 			let pImp = pl.p + pl.n * ( sz * 0.4 ) + up * ( r2 * Hc * 0.1 );
-			let vImp = up * sqrt( Hc * ( r3 * r3 * 0.95 + 0.35 ) * ${ f( 2 * GRAVITY ) } ) + pl.n * 0.8 + d3 * ( c * ( r2 * 0.5 + 0.2 ) ) + tg * ( ( r1 - 0.5 ) * 1.2 );
+			let vImp = up * sqrt( Hc * ( r3 * r3 * 0.25 + 0.05 ) * ${ f( 2 * GRAVITY ) } ) + pl.n * 0.8 + d3 * ( c * ( r2 * 0.5 + 0.2 ) ) + tg * ( ( r1 - 0.5 ) * 1.2 );
 			// the puff blown out of the collapsing barrel: out of the middle of the front, along the crest
 			let fs = breakersFacePoint( C, r1 * 0.3 + 0.35 );
 			let pSpit = fs.p + fs.n * ( sz * 0.5 );
@@ -532,13 +528,13 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 
 	// ---- mist: the fine spray that drifts off with the wind (and the air pushed by the wave)
 	// (few, large, faint sprites: mist is the biggest overdraw of the spray)
-	let m0 = breakersCount( haze * 5.0 * E + spit * 3.0 * E, gain, seed, 31u );
+	let m0 = breakersCount( haze * 0.3 * E, gain, seed, 31u );
 	// the lip feathers as it throws: a thin wisp torn off the crest and carried by the air (with the
 	// wind; the drag toward the air velocity turns it back over the crest in an offshore wind)
 	let mL = breakersCount( lipShed * 1.6 * E, gain, seed, 33u );
 	// the churning top of the bore smokes: a thin haze drifting off it softens its silhouette (a bore
 	// front isn't a hard white edge), some of it lingering as it drifts up the beach
-	let m1 = m0 + breakersCount( roller * 4.5 * Eb, gain, seed, 32u );
+	let m1 = m0 + breakersCount( roller * 0.3 * Eb, gain, seed, 32u );
 	if ( mL > 0u ) {
 		let base = sprayReserve( mL );
 		for ( var j = 0u; j < mL; j++ ) {
@@ -547,7 +543,7 @@ fn breakersEmit( i: u32, slot: u32, root: vec3f, dir: vec2f, b: f32, H: f32, tro
 			let r0 = sprayRand( h, 61u );
 			let r1 = sprayRand( h, 62u );
 			let r2 = sprayRand( h, 63u );
-			let p = breakersTipAt( C, r1 * 0.4 ) + up * ( r2 * 0.1 ) + breakersAlong( C, r0 );
+			let p = breakersFacePoint( C, r1 * 0.2 ).p + up * ( r2 * 0.1 ) + breakersAlong( C, r0 );
 			let v = d3 * ( c * ( r1 * 0.2 + 0.85 ) ) + up * ( r2 * 0.8 + 0.3 );
 			sprayWrite( ring, p, v, ( r2 * r2 * 0.2 + 0.1 ) * sqrt( Hc ), SPRAY_MIST, r1 * 0.8 + 0.7, tag + r0 * 0.999 );
 		}
