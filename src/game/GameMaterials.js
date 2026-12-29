@@ -14,7 +14,7 @@ export const PAT = {
 	carbon: 8, thread: 9, eva: 10, braid: 11, machined: 12, knurl: 13, rubber: 14,
 };
 
-const gameModule = new ShaderModule( {
+export const gameModule = new ShaderModule( {
 	name: 'gameProps',
 	deps: [ commonModule ],
 	code: /* wgsl */`
@@ -42,9 +42,9 @@ export function createPropMaterial( name = 'gameProp', extra = {} ) {
 
 	const m = standard( {
 		vertexColors: true,
-		modules: [ gameModule ],
+		modules: [ gameModule, ...( extra.modules || [] ) ],
 		attributes: { aux: 'vec4f' },
-		varyings: { vAux: 'vec4f', vLocal: 'vec3f' },
+		varyings: { vAux: 'vec4f', vLocal: 'vec3f', ...( extra.varyings || {} ) },
 		uniforms: extra.uniforms || {},
 		// the pattern coordinates are the rest position: patterns stay on parts the vertex snippet moves
 		vertex: /* wgsl */`

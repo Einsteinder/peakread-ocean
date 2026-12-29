@@ -4,7 +4,7 @@ import { Group, Mesh, Vector3, Quaternion, Euler, BufferGeometry, Float32BufferA
 import { SkinnedModel } from '../engine/render/Skinning.js';
 import { loadGLB } from '../engine/loaders/GLTF.js';
 import { prepare, mergePrepared } from '../world/boat/GeoKit.js';
-import { createPropMaterial } from '../game/GameMaterials.js';
+import { createBoardMaterial, wetSurfer } from './WetLook.js';
 import { SPRAY } from '../fx/Spray.js';
 
 const FROM = - 6, STEP = 0.75; // metres relative to the rider, + is out to sea
@@ -72,7 +72,7 @@ export class Rider {
 		this.root = new Group();
 		this.root.name = name;
 		app.scene.add( this.root );
-		this.board = new Mesh( buildBoard( ...board ), createPropMaterial( 'surfboard' ) );
+		this.board = new Mesh( buildBoard( ...board ), createBoardMaterial() );
 		this.board.castShadow = true;
 		this.root.add( this.board );
 		this.body = new Group();
@@ -85,7 +85,7 @@ export class Rider {
 
 	}
 
-	async loadRider( file, materials = null ) {
+	async loadRider( file, materials = surferLook( MALE_HANDS ) ) {
 
 		const model = await SkinnedModel.create( await loadGLB( `models/characters/${ file }.glb` ), { materials } );
 		for ( const m of model.materials ) {
@@ -638,6 +638,20 @@ function loft( nt, nv, point, t0 = 0, t1 = 1 ) {
 	return g;
 
 }
+
+// bare skin by texture region: the hands on the body texture, all but the cap on the head texture
+export const MALE_HANDS = 'in.uv.y > 0.83 && ( in.uv.x < 0.24 || in.uv.x > 0.76 )';
+export const FEMALE_HANDS = 'in.uv.y < 0.232 && ( in.uv.x < 0.213 || in.uv.x > 0.787 )';
+const CAP = '( ( in.uv.y < 0.28 && ( in.uv.x < 0.33 || in.uv.x > 0.65 ) ) || ( in.uv.y > 0.8 && in.uv.x > 0.2 ) || ( in.uv.y > 0.7 && in.uv.x > 0.28 ) )';
+
+// suit and cap: optional colours ( linear r, g, b ) over the shared textures
+export const surferLook = ( hands, suit = null, cap = null ) => ( { name } ) => {
+
+	if ( name === 'body' ) return wetSurfer( hands, suit ? `if ( !( ${ hands } ) ) { s.albedo = s.albedo * 0.5 + vec3f( ${ suit } ); }` : '' );
+	if ( name === 'head' ) return wetSurfer( hands === MALE_HANDS ? `!${ CAP }` : 'true', cap ? `if ( ${ CAP } ) { s.albedo *= vec3f( ${ cap } ); }` : '' );
+	return {};
+
+};
 
 export function buildBoard( hull = 0xe9e6da, stripe = 0x0f6f7a ) {
 

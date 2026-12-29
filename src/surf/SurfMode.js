@@ -16,7 +16,12 @@ export class SurfMode extends Rider {
 		this.camera = app.camera;
 		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 1.05;
 		app.shore.variation.value = 0.35; // every wave of a set is worth riding
-		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.35; // low warm sun: long glints and lit spray
+		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.7; // golden hour
+		app.settings.sunAzimuth = 60; // the sun goes down over the open sea, not behind the headland: waves are lit from behind
+		app.updateSun();
+		app.post.params.warmth.value = 0.045;
+		app.post.params.bloom.value = 0.07;
+		if ( app.haze ) app.haze.density.value = 1.5; // salt haze hanging in the evening light
 		app.shore.period.value = 10.5;
 		// these waves crumble from the crest: no sheet of water thrown clear of the face
 		app.breakers.mesh.visible = false;

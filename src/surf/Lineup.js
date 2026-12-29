@@ -2,7 +2,7 @@
 // paddle back out, and react to the player letting them go or dropping in on them.
 import { Vector3, Quaternion } from '../engine/index.js';
 import { SPRAY } from '../fx/Spray.js';
-import { Rider, v } from './Rider.js';
+import { Rider, v, surferLook, MALE_HANDS, FEMALE_HANDS } from './Rider.js';
 import { Etiquette, YOU, THEM } from './Etiquette.js';
 
 const SAMPLES = 24; // up to 11 m out to sea
@@ -19,21 +19,11 @@ const SAY = {
 };
 const pick = ( list ) => list[ Math.floor( Math.random() * list.length ) ];
 
-// recolours the shared wetsuit (not the hands) and the cap, both by texture region
-const tint = ( hands, suit, cap = null ) => ( { name } ) => {
-
-	if ( name === 'body' ) return { surface: `if ( !( ${ hands } ) ) { s.albedo = s.albedo * 0.5 + vec3f( ${ suit } ); }` };
-	if ( name === 'head' && cap ) return { surface: `if ( ( in.uv.y < 0.28 && ( in.uv.x < 0.33 || in.uv.x > 0.65 ) ) || ( in.uv.y > 0.8 && in.uv.x > 0.2 ) || ( in.uv.y > 0.7 && in.uv.x > 0.28 ) ) { s.albedo *= vec3f( ${ cap } ); }` };
-	return {};
-
-};
-const M = 'in.uv.y > 0.83 && ( in.uv.x < 0.24 || in.uv.x > 0.76 )', F = 'in.uv.y < 0.232 && ( in.uv.x < 0.213 || in.uv.x > 0.787 )';
-
 // at: metres along the crest from the player's spot, out: metres to sea of it (in view while waiting)
 const CAST = [
-	{ name: '小鹿', at: 4.5, out: 5, file: 'surfer-f', look: tint( F, '0.0, 0.06, 0.085' ), board: [ 0xf0d9a8, 0xc4472b ] },
-	{ name: '阿海', at: - 5.5, out: 7.5, file: 'surfer', look: tint( M, '0.012, 0.03, 0.12', '0.1, 0.16, 0.42' ), board: [ 0xdfe8ea, 0x1d4f9c ] },
-	{ name: '老陈', at: 9.5, out: 10, file: 'surfer', look: tint( M, '0.05, 0.006, 0.005', '0.5, 0.06, 0.05' ), board: [ 0xe8c24a, 0x3a2a1c ] },
+	{ name: '小鹿', at: 4.5, out: 5, file: 'surfer-f', look: surferLook( FEMALE_HANDS, '0.0, 0.06, 0.085' ), board: [ 0xf0d9a8, 0xc4472b ] },
+	{ name: '阿海', at: - 5.5, out: 7.5, file: 'surfer', look: surferLook( MALE_HANDS, '0.012, 0.03, 0.12', '0.1, 0.16, 0.42' ), board: [ 0xdfe8ea, 0x1d4f9c ] },
+	{ name: '老陈', at: 9.5, out: 10, file: 'surfer', look: surferLook( MALE_HANDS, '0.05, 0.006, 0.005', '0.5, 0.06, 0.05' ), board: [ 0xe8c24a, 0x3a2a1c ] },
 ];
 
 class Local extends Rider {
