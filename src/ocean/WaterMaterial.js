@@ -521,7 +521,7 @@ ${ hasMedium ? `		// surf zone: sand and bubbles stirred up by the breakers (see
 		let back = pow( sat( dot( vH, - lH ) * 0.6 + 0.4 ), 2.5 );
 		let crest = sat( vHeight * 0.9 + 0.1 ) * ( sat( ( 1.0 - N.y ) * 4.0 ) + 0.25 );
 		let sssCol = vec3f( 0.12, 0.55, 0.45 ) * 0.06;
-		let sss = sunLight * sssCol * back * crest * mat.sss * smoothstep( 0.0, 0.25, L.y );
+		let sss = sunLight * sssCol * back * crest * mat.sss * smoothstep( 0.0, 0.12, L.y );
 
 		// the bead of the meniscus shades the sand right under it
 		let transmitted = sceneCol * Tview * ( 1.0 - 0.3 * lipW ) + inSun + inAmb + sss;

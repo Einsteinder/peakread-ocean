@@ -158,7 +158,7 @@ class Local extends Rider {
 				p.x += this.vx * dt;
 				p.z += this.vz * dt;
 				this.phase += dt * ( 2 + Math.hypot( this.vx, this.vz ) * 1.8 );
-				if ( Number.isFinite( water ) ) p.y += ( water - p.y ) * Math.min( 1, dt * 18 );
+				this.floatOn( dt, water );
 				if ( this.knocked( dt, depth ) ) this.wipeOut();
 
 			}
@@ -179,7 +179,7 @@ class Local extends Rider {
 		const target = busy ? Math.atan2( player.pos.x - p.x, player.pos.z - p.z ) : this.a0 + Math.sin( this.clock * 0.3 ) * 0.25;
 		this.heading += Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) ) * Math.min( 1, dt * 2.5 );
 		this.turn = 0;
-		this.root.position.set( p.x, p.y + 0.02, p.z );
+		this.root.position.set( p.x, p.y - 0.02, p.z );
 		this.root.rotation.set( - 0.06 + Math.sin( this.clock * 1.3 ) * 0.03, this.heading, Math.sin( this.clock * 0.9 ) * 0.04, 'YXZ' );
 		if ( ! this.model ) return;
 		const g = busy ? this.gesture : null, w = Math.sin( this.clock * 9 );

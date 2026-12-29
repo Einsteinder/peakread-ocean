@@ -309,7 +309,7 @@ export class SurfMode extends Rider {
 
 			this.rideHeight( dt, line );
 
-		} else p.y += ( surfaceY - p.y ) * Math.min( 1, dt * 18 );
+		} else this.floatOn( dt, surfaceY );
 
 		// next read-back: the travel line, the rider and the lens
 		this.requestLine();

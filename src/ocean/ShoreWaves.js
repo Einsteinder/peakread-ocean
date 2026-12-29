@@ -275,28 +275,30 @@ struct ShoreRunup { tau: f32, Rt: f32, inland: f32, RhMax: f32, su: f32, sb: f32
 
 fn shoreHash1( x: f32 ) -> f32 { return fract( sin( x * 127.1 + 311.7 ) * 43758.5453 ); }
 
-// Bathymetry along the beach that the travel-time field doesn't resolve: a bar with rip channels
-// cut through it every ~100 m (irregular spacing and width). Over the bar the waves are bigger and
-// break first and farther out (the peaks); in the channels they are much smaller and roll through
-// unbroken almost to the shorebreak, so a set never closes out along the whole beach at once.
-// Returns 1 over the bar, less in a channel; rip (0..1) is the channel mask.
-struct ShoreBar { k: f32, rip: f32 };
-fn shoreBar( along: f32 ) -> ShoreBar {
-	let w = sin( along * 0.021 + 1.9 ) * 1.4 + sin( along * 0.009 + 0.3 ) * 0.9;
-	let r = sin( along * 0.059 + w );
-	let width = 0.8 + sin( along * 0.017 + 4.1 ) * 0.08; // channels of different width
-	let rip = smoothstep( width, 0.985, r );
-	// the bar itself is uneven: broad peaks and lower shoulders
-	let bar = 0.9 + ( sin( along * 0.031 + 7.3 ) * 0.6 + sin( along * 0.083 + 1.1 ) * 0.4 ) * 0.14;
-	return ShoreBar( bar * ( 1.0 - rip * 0.42 ), rip );
+// Bathymetry along the beach that the travel-time field doesn't resolve: a sand bank every ~110 m
+// (irregular spacing) with a deeper channel on either side, like the peaks at Lower Trestles. A wave
+// breaks first over the middle of the bank; from there the break runs outward along the crest, left
+// and right, all the way to the channels, where the wave is a low unbroken shoulder.
+// 0 over the middle of a bank .. 1 in the channel, nearly linear in between: the break point moves
+// along the crest at a steady speed (a rounded profile lets a wide section collapse at once and then
+// go straight in).
+fn shoreBank( along: f32 ) -> f32 {
+	let g = along / 110.0 + 0.226 + sin( along * 0.019 + 0.46 ) * 0.1;
+	let t = abs( g - floor( g + 0.5 ) ) * 2.0;
+	return ( sqrt( t * t + 0.01 ) - 0.1 ) / 0.905;
 }
 
-// Sand bars under the break: the depth the wave feels varies along the beach by some 20 % while its
-// height hardly does. The crest stays one long even line, breaks first over the shallow spots and the
-// break runs along it from there, at about 5 m/s (a peel), instead of a short hump collapsing at once.
+// k: wave height factor, rip (0..1): the channel mask
+struct ShoreBar { k: f32, rip: f32 };
+fn shoreBar( along: f32 ) -> ShoreBar {
+	let t = shoreBank( along );
+	return ShoreBar( 1.08 - t * 0.36, smoothstep( 0.6, 1.0, t ) );
+}
+
+// The depth the wave feels, relative to the smooth beach: a wave breaks where the real depth is
+// db / shoreSand, so its inverse is what falls linearly from the bank to the channel.
 fn shoreSand( along: f32 ) -> f32 {
-	let w = sin( along * 0.023 + 0.6 ) * 1.3;
-	return 1.0 + sin( along * 0.071 + w ) * 0.17 + sin( along * 0.163 + 2.2 - w ) * 0.055
+	return 1.0 / ( 1.1 - shoreBank( along ) * 0.62 )
 		+ sin( along * 0.61 + 0.9 ) * 0.012 + sin( along * 1.37 + 4.0 ) * 0.007;
 }
 
@@ -305,7 +307,7 @@ fn shoreSand( along: f32 ) -> f32 {
 fn shoreWobble( along: f32 ) -> f32 {
 	return sin( along * 0.029 + 0.7 ) * 0.07 + sin( along * 0.083 + 2.1 ) * 0.035
 		+ sin( along * 0.19 + 0.4 ) * 0.01 + sin( along * 0.37 + 2.6 ) * 0.003
-		+ shoreBar( along ).rip * 0.045;
+		+ shoreBank( along ) * 0.06;
 }
 
 // ------------------------------------------------------------ per-wave height
@@ -336,7 +338,9 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 	let shoal = pow( 10.0 / clamp( d, 0.35, 10.0 ), 0.25 );
 	P.Ash = A * shoal;
 	P.p = mix( 1.0, 3.0, smoothstep( -2.5, 0.0, P.b ) );
-	P.meanP = 1.0 / sqrt( ( P.p + 0.25 ) * PI );
+	// share of the wave height below the still water level. A wave about to break stands ON the water:
+	// the water in front of it is nearly flat and only a little below the mean, not a deep hollow
+	P.meanP = mix( 1.0 / sqrt( ( P.p + 0.25 ) * PI ), 0.13, smoothstep( -4.0, -0.8, P.b ) );
 	P.crestPeak = 1.0 + smoothstep( -1.0, 0.3, P.b ) * 0.22;
 	P.yc = P.Ash * 2.0 * ( 1.0 - P.meanP ) * P.crestPeak; // crest height
 	P.yt = P.Ash * -2.0 * P.meanP * P.crestPeak; // trough level
@@ -350,7 +354,7 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 	// the collapsing crest moves to where the lip landed (no shift once the bore has run out of height)
 	P.Xc = mix( 0.0, P.Xi - P.Hb * 0.55, P.wBore ) * smoothstep( 0.03, 0.3, P.Hb );
 	// horizontal extent of the face: concave tube face while plunging, short convex roller front on the bore
-	P.Wt = mix( P.H * mix( 0.6, 0.95, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 1.5 + 0.12, P.wBore );
+	P.Wt = mix( P.H * mix( 1.15, 1.3, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 1.5 + 0.12, P.wBore );
 	return P;
 }
 
@@ -400,8 +404,13 @@ fn shoreProfile( u: f32, lam: f32, P: ShoreBreak, withFoam: bool ) -> ShoreProfi
 	// (the bore's front leans back: a rounded top running out into a slope, not an upright wall)
 	let ct = cos( th );
 	let st = sin( th );
-	let fx = mix( 1.0 - ct, mix( st, th / ( PI * 0.5 ), 0.6 ), P.wBore );
-	let fy = mix( 1.0 - st, mix( ct, ct * ct, 0.6 ), P.wBore );
+	// (the clean face is an open slope, rounded at the top, steepest above the middle, running out into
+	// the flat water ahead; only the short section that is throwing right now hollows out)
+	let tf = th / ( PI * 0.5 );
+	let hollow = smoothstep( -0.1, 0.5, P.b ) * 0.55;
+	let fyC = mix( cos( pow( tf, 0.8 ) * PI ) * 0.5 + 0.5, 1.0 - st, hollow );
+	let fx = mix( mix( tf, 1.0 - ct, hollow ), mix( st, th / ( PI * 0.5 ), 0.6 ), P.wBore );
+	let fy = mix( fyC, mix( ct, ct * ct, 0.6 ), P.wBore );
 	let sTr = clamp( ( - u - uf ) / ( 0.5 - uf ), 0.0, 1.0 );
 	let ul = u * lam;
 	let xFront = select( mix( P.Xc + P.Wt, lam * 0.5, sTr ), P.Xc + P.Wt * fx, inFace ) + ul;
@@ -410,7 +419,7 @@ fn shoreProfile( u: f32, lam: f32, P: ShoreBreak, withFoam: bool ) -> ShoreProfi
 	let yBack = P.ytB + ( P.ycB - P.ytB ) * mix( cb, exp( u * -7.0 ), P.wBore );
 	let xBack = P.Xc * exp( u * -6.0 ) * smoothstep( 0.5, 0.35, u ) + xPre * ( 1.0 - P.wBore );
 	let front = u < 0.0;
-	let wC = smoothstep( -0.35, 0.25, P.b ) * shoreP.curl;
+	let wC = smoothstep( -1.4, 0.2, P.b ) * shoreP.curl;
 	var r: ShoreProfile;
 	r.x = mix( xPre, select( xBack, xFront, front ), wC );
 	r.y = mix( yPre, select( yBack, yFront, front ), wC );
@@ -547,7 +556,8 @@ fn shoreCrestPath( p: vec2f, d: f32, T: vec3f ) -> f32 {
 		let s0 = shoreProfile( u, lam, P, false );
 		let y0 = s0.y * env;
 		// only the upper part of steep (nearly breaking) waves is thin enough to see through
-		if ( y0 > A * 0.2 && P.b > -1.5 ) {
+		// (and only before it breaks: whitewater is opaque)
+		if ( y0 > mix( P.ytB, P.ycB, 0.5 ) * env && P.b > -1.5 && P.b < 0.6 ) {
 			let xi0 = - u * lam + s0.x * env;
 			let slope = T.y / - tXi; // ray rise per metre of horizontal travel
 			var prevGap = 0.0;

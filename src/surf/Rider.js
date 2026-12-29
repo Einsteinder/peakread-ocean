@@ -503,6 +503,18 @@ export class Rider {
 
 	}
 
+	// lying or sitting on the water: the read-back is ~0.07 s old and the easing adds as much again,
+	// so on a wave that lifts fast the board would run under; aim where the surface is going
+	floatOn( dt, water ) {
+
+		if ( ! Number.isFinite( water ) || dt <= 0 ) return;
+		const v = Math.max( - 2.5, Math.min( 2.5, ( water - ( this.lastWater ?? water ) ) / dt ) );
+		this.lastWater = water;
+		this.lift = ( this.lift || 0 ) + ( v - ( this.lift || 0 ) ) * Math.min( 1, dt * 10 );
+		this.pos.y += ( water + this.lift * 0.1 - this.pos.y ) * Math.min( 1, dt * 18 );
+
+	}
+
 	rideHeight( dt, line ) {
 
 		const p = this.pos;
@@ -532,7 +544,7 @@ export class Rider {
 		const heading = this.heading;
 		if ( ride ) this.riseT += dt;
 		this.rise = ride || pop && this.riseT < SINK ? riseAt( this.riseT ) : pop ? 3 * ( 1 - smooth( Math.min( 1, ( this.riseT - SINK ) / DOWN ) ) ) : 0;
-		this.float = ( this.float ?? 0.07 ) + ( ( ride && this.rise > 1 ? - 0.01 : 0.07 ) - ( this.float ?? 0.07 ) ) * Math.min( 1, dt * 6 );
+		this.float = ( this.float ?? 0.04 ) + ( ( ride && this.rise > 1 ? - 0.01 : this.fpv ? 0.1 : 0.04 ) - ( this.float ?? 0.04 ) ) * Math.min( 1, dt * 6 );
 		this.root.position.set( p.x, p.y + this.float, p.z );
 		// bank the board into a carve: how hard the line or the height on the face is changing
 		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : pop && this.rise > 2 ? Math.max( - 1, Math.min( 1, turn * 3 ) ) : 0;

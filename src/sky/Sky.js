@@ -180,11 +180,25 @@ fn skyRadianceWithClouds( dir: vec3f, withSun: bool ) -> vec3f {
 	${ composite( 'cloudsSample' ) }
 }
 
+${ clouds ? `// The clouds as rough water mirrors them: ripples too small to draw smear the reflection, mostly up
+// and down. Without it one small lit cloud shows as a crisp golden band around a wave's face.
+fn skyCloudsSoft( dir: vec3f ) -> vec4f {
+	let y = vec3f( 0.0, 1.0, 0.0 );
+	let side = vec3f( - dir.z, 0.0, dir.x );
+	var c = cloudsSample( dir ) * 0.16;
+	for ( var i = 0; i < 6; i++ ) {
+		let a = f32( i ) * 2.4 + 0.6;
+		let r = sqrt( f32( i ) + 1.0 ) * 0.13;
+		c += cloudsSample( normalize( dir + y * ( sin( a ) * r ) + side * ( cos( a ) * r * 0.7 ) ) ) * 0.14;
+	}
+	return c;
+}` : '' }
+
 // Water reflections: no moon disk (the water's specular lobe reflects the key light) and only a
 // trace of the stars, which rough water would spread into flickering sparkles.
 fn skyReflectionRadiance( dir: vec3f ) -> vec3f {
 	let base = skyBackground( dir, ${ f( STAR_REFLECTION ) } );
-	${ composite( 'cloudsSample' ) }
+	${ composite( 'skyCloudsSoft' ) }
 }
 
 // Main view background: full resolution clouds for the camera's view (the sun's disc behind them
