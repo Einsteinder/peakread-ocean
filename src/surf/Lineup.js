@@ -306,7 +306,7 @@ export class Lineup {
 
 	get playerWaiting() {
 
-		return this.player.state === 'paddle' && this.where().dist < NEAR;
+		return ( this.player.state === 'paddle' || this.player.state === 'pop' ) && this.where().dist < NEAR;
 
 	}
 

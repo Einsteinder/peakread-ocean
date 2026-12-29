@@ -210,7 +210,10 @@ export class SurfMode extends Rider {
 		const viewAz = this.yaw + ( this.fpv && this.state === 'ride' ? this.heading - this.a0 : 0 );
 		const side = - strafe * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 );
 
-		this.ready = !! behind && behind.s < 5.5 && depth > 0.9 && depth < MAX_DEPTH && this.state === 'paddle';
+		const inSpot = !! behind && behind.s < 5.5 && depth > 0.9 && depth < MAX_DEPTH;
+		this.ready = inSpot && this.state === 'paddle';
+		// free water everywhere: only the sand itself stops the board (sliding along it)
+		const dry = ( x, z ) => { const h = this.terrain.heightAt( x, z ); return h > - 0.3 && h > this.terrain.heightAt( p.x, p.z ); };
 		if ( this.state === 'paddle' ) {
 
 			// paddle relative to the camera: W goes where it looks. Holding fast paddle in open
@@ -221,32 +224,48 @@ export class SurfMode extends Rider {
 			const az = this.a0 + this.yaw, s = Math.sin( az ), c = Math.cos( az ), n = Math.hypot( strafe, fwd ) || 1;
 			this.vx += ( ( s * fwd - c * strafe ) / n * speed - this.vx ) * Math.min( 1, dt * 4 );
 			this.vz += ( ( c * fwd + s * strafe ) / n * speed - this.vz ) * Math.min( 1, dt * 4 );
-			// free water everywhere: only the sand itself stops the board (sliding along it)
-			const dry = ( x, z ) => { const h = this.terrain.heightAt( x, z ); return h > - 0.3 && h > this.terrain.heightAt( p.x, p.z ); };
 			if ( ! dry( p.x + this.vx * dt, p.z ) ) p.x += this.vx * dt;
 			if ( ! dry( p.x, p.z + this.vz * dt ) ) p.z += this.vz * dt;
 			this.phase += dt * ( 2 + Math.min( 4, Math.hypot( this.vx, this.vz ) ) * 1.8 );
-			if ( inp.hit( 'Space' ) ) {
+			if ( inp.hit( 'Space' ) || this.eager ) {
 
+				this.eager = false;
 				if ( this.ready ) {
 
-					// toward the side the board is already angled to
-					this.takeOff( behind.s, side || this.openSide() || 1 );
-					if ( this.fpv ) this.yaw = this.pitch = 0;
-					this.say( '用力划,追上浪!', PADDLE_IN );
-					this.lineup.playerTookOff();
+					this.catchWave( behind, side, '用力划,追上浪!' );
 
-				} else if ( depth <= 0.9 ) this.say( '水太浅,往外划一点再起乘' );
-				else if ( depth >= MAX_DEPTH ) this.say( '这里水太深,浪还没成形:往岸边或礁盘划' );
-				else this.say( this.touch ? '浪还没到:等提示出现再点「起乘」' : '浪还没到:等浪峰贴到身后再起乘' );
+				} else {
+
+					// getting up works anywhere; without a wave it is only a short glide
+					this.popUp();
+					this.say( depth <= 0.9 ? '起乘!水太浅没有浪推,往外划一点' : depth >= MAX_DEPTH ? '起乘!这里水深没有浪推,往岸边划' : '起乘!浪还没到,站不了多久', 3.2 );
+
+				}
 
 			}
 
 			if ( this.knocked( dt, depth ) ) this.fall( '被白水打翻了!等浪过去,再爬回板上' );
 
+		} else if ( this.state === 'pop' ) {
+
+			this.sprint = 0;
+			const x = p.x, z = p.z, over = this.popStep( dt, - strafe );
+			const nx = x + this.vx * dt, nz = z + this.vz * dt;
+			if ( ! dry( nx, z ) ) p.x = nx;
+			if ( ! dry( p.x, nz ) ) p.z = nz;
+			if ( over ) this.say( '没有浪推,趴回板上了', 2 );
+			// it only picks up a board pointing with it
+			else if ( inSpot && Math.cos( this.heading - this.a0 ) < 0.2 ) this.catchWave( behind, side, '浪到了,接着站住!' );
+			else if ( this.knocked( dt, depth ) ) this.fall( '被白水打翻了!等浪过去,再爬回板上' );
+
 		} else if ( this.state === 'wipe' ) {
 
-			if ( this.wipeStep( dt, surfaceY ) ) this.say( '爬回板上了 · 往外划,躲开溃浪区' );
+			if ( inp.hit( 'Space' ) ) this.eager = true; // pressed under water: get up as soon as the board is back
+			if ( this.wipeStep( dt, surfaceY ) ) {
+
+				this.say( '爬回板上了 · 往外划,躲开溃浪区' );
+
+			}
 
 		} else {
 
@@ -302,10 +321,21 @@ export class SurfMode extends Rider {
 		this.messageT -= dt;
 		this.hud.textContent = this.messageT > 0 ? this.message
 			: this.state === 'wipe' ? '被卷在水下……'
+			: this.state === 'pop' ? '站在板上 · 没有浪推'
 			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
 				: depth >= MAX_DEPTH ? '深水区 · 浪还没成形'
 				: this.ready && this.lineup.priority ? `${ this.lineup.priority.name }优先 · 等着就是让浪,起乘就是抢浪`
 				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在点左键或按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+
+	}
+
+	// onto the wave behind, toward the side the board is already angled to
+	catchWave( crest, side, text ) {
+
+		this.takeOff( crest.s, side || this.openSide() || 1 );
+		if ( this.fpv ) this.yaw = this.pitch = 0;
+		this.say( text, PADDLE_IN );
+		this.lineup.playerTookOff();
 
 	}
 
@@ -380,11 +410,23 @@ export class SurfMode extends Rider {
 
 		const p = this.pos, ride = this.state === 'ride';
 		const az = ride ? this.yaw + this.heading : this.a0 + this.yaw;
-		const k = ride ? this.rise / 3 : 0, fwd = 0.3 - 0.18 * k, up = 0.82 + 0.8 * k;
+		const k = this.rise / 3;
+		// eyes drop to the hands while pushing up, then lift to the horizon
+		const push = this.rise < 2.4 ? Math.sin( Math.PI * this.rise / 2.4 ) : 0;
+		let fwd = 0.3 - 0.18 * k, up = 0.82 + 0.8 * k, out = 0;
+		if ( push && this.shown ) {
+
+			// where the head really is, so the shoulders stay behind the lens
+			const h = this.joint( 'Head', this.shown.turn ).add( this.shown.at ), m = Math.min( 1, push * 2 );
+			fwd += ( h.z + 0.04 - fwd ) * m;
+			up += ( h.y + 0.2 - up ) * m;
+			out = h.x * m;
+
+		}
 		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.0001, dt ) );
-		const cam = this.camera.position;
-		cam.set( p.x + Math.sin( this.heading ) * fwd, this.anchorY + up - this.down * 1.3, p.z + Math.cos( this.heading ) * fwd );
-		const el = - ( 0.38 - 0.08 * k ) - this.pitch;
+		const cam = this.camera.position, hs = Math.sin( this.heading ), hc = Math.cos( this.heading );
+		cam.set( p.x + hs * fwd + hc * out, this.anchorY + up - this.down * 1.3, p.z + hc * fwd - hs * out );
+		const el = - ( 0.38 - 0.08 * k ) - 0.62 * push - this.pitch;
 		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
 		if ( this.state === 'wipe' ) this.camera.rotateZ( this.wipeSide * 0.9 * Math.sin( this.wipeTime * 3.4 ) * Math.exp( - this.wipeTime * 0.9 ) );
 

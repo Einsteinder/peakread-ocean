@@ -13,8 +13,9 @@ export const v = ( x, y, z ) => new Vector3( x, y, z ).normalize();
 
 // Getting up, in seconds after the take-off: paddle hard with the wave, hands on the deck and chest
 // up, feet swept under into a crouch, then stand. `rise` runs 0 prone, 1 pressed up, 2 crouch, 3 standing
-export const PADDLE_IN = 1.15;
-const RISE = [ [ PADDLE_IN, 0 ], [ PADDLE_IN + 0.28, 1 ], [ PADDLE_IN + 0.36, 1 ], [ PADDLE_IN + 0.72, 2 ], [ PADDLE_IN + 1.2, 3 ] ];
+export const PADDLE_IN = 0.7;
+const RISE = [ [ PADDLE_IN, 0 ], [ PADDLE_IN + 0.32, 1 ], [ PADDLE_IN + 0.5, 1 ], [ PADDLE_IN + 1.0, 2 ], [ PADDLE_IN + 1.45, 3 ] ];
+const UP = PADDLE_IN + 1.45, SINK = UP + 1.5, DOWN = 1.3; // no wave under the board: stand, slow down, lie back down
 export const WIPE = 2.8; // seconds from being knocked off by whitewater to lying on the board again
 const smooth = ( t ) => t * t * ( 3 - 2 * t );
 function riseAt( time ) {
@@ -60,6 +61,7 @@ export class Rider {
 		this.sprayOwed = 0;
 		this.face = 1.6; // metres ahead of the crest
 		this.rideTime = 0;
+		this.riseT = 0; // seconds since the pop-up began, with or without a wave
 		this.lost = 0;
 		this.wipeTime = 0;
 		this.down = 0; // how deep the surfer is held under, m
@@ -165,7 +167,8 @@ export class Rider {
 	// hands flat on the deck beside the ribs, chest pushed up
 	posePress() {
 
-		const arm = ( s ) => [ v( s * 0.3, - 0.55, 0.75 ), v( s * - 0.42, 0.2, 1 ) ];
+		// first person: planted further forward, where the lens can see them
+		const arm = ( s ) => this.fpv ? [ v( s * 0.3, 0.75, 0.75 ), v( s * - 0.3, 0.9, 0.7 ) ] : [ v( s * 0.3, - 0.55, 0.75 ), v( s * - 0.42, 0.2, 1 ) ];
 		const [ lu, lf ] = arm( 1 ), [ ru, rf ] = arm( - 1 );
 		return [
 			[ 'Spine', 'Spine1', v( 0, 0.85, - 0.55 ) ],
@@ -174,6 +177,23 @@ export class Rider {
 			[ 'R UpperArm', 'R Forearm', ru ], [ 'R Forearm', 'R Hand', rf ],
 			[ 'L Thigh', 'L Calf', v( 0.08, - 1, 0 ) ], [ 'L Calf', 'L Foot', v( 0.02, - 1, - 0.05 ) ],
 			[ 'R Thigh', 'R Calf', v( - 0.08, - 1, 0 ) ], [ 'R Calf', 'R Foot', v( - 0.02, - 1, - 0.05 ) ],
+		];
+
+	}
+
+	// weight on straight arms, hips high, knees drawn up under the chest
+	poseTuck() {
+
+		const leg = ( s, k ) => [ v( s * 0.22, 0.45 + k, 0.7 ), v( s * - 0.05, - 0.8, 0.5 ) ];
+		const reach = this.fpv ? 0.9 : 0;
+		const [ lt, lc ] = leg( 1, 0.15 ), [ rt, rc ] = leg( - 1, - 0.15 );
+		return [
+			[ 'Spine', 'Spine1', v( 0, 1, 0.05 ) ],
+			[ 'Neck', 'Head', v( 0, 0.8, - 0.5 ) ],
+			[ 'L Thigh', 'L Calf', lt ], [ 'L Calf', 'L Foot', lc ],
+			[ 'R Thigh', 'R Calf', rt ], [ 'R Calf', 'R Foot', rc ],
+			[ 'L UpperArm', 'L Forearm', v( 0.12, reach, 1 ) ], [ 'L Forearm', 'L Hand', v( - 0.05, 0.1 + reach, 1 ) ],
+			[ 'R UpperArm', 'R Forearm', v( - 0.12, reach, 1 ) ], [ 'R Forearm', 'R Hand', v( 0.05, 0.1 + reach, 1 ) ],
 		];
 
 	}
@@ -229,7 +249,7 @@ export class Rider {
 		if ( ! spray || this.state === 'wipe' ) return;
 		const p = this.pos, h = this.heading, fx = Math.sin( h ), fz = Math.cos( h );
 		const ride = this.state === 'ride' && this.rise > 1.5;
-		const hard = this.state === 'ride' && this.rideTime < PADDLE_IN;
+		const hard = ( this.state === 'ride' || this.state === 'pop' ) && this.riseT < PADDLE_IN;
 		const speed = ride ? Math.hypot( this.along, this.vx, this.vz ) : Math.hypot( this.vx, this.vz );
 		if ( speed < 0.8 ) return;
 		this.sprayOwed += dt * ( ride ? 700 : hard ? 260 : 90 ) * Math.min( 2, speed / 5 );
@@ -317,7 +337,7 @@ export class Rider {
 	knocked( dt, depth ) {
 
 		this.calm = Math.max( 0, this.calm - dt );
-		const inside = depth > 0.9 && ! this.calm && this.whitewater() > 0.35;
+		const inside = depth > 0.9 && ! this.calm && ! ( this.state === 'ride' && this.riseT < UP ) && this.whitewater() > 0.35;
 		this.churn = inside ? this.churn + dt : Math.max( 0, this.churn - dt * 1.5 );
 		return this.churn > ( this.state === 'ride' ? 0.75 : 0.08 );
 
@@ -414,8 +434,38 @@ export class Rider {
 
 	}
 
+	// the same pop-up with no wave to push: two strokes, up, a short glide, and down again
+	popUp() {
+
+		this.state = 'pop';
+		this.riseT = 0;
+		this.phase = 0.4;
+		this.face = 2;
+		this.popAz = this.heading;
+
+	}
+
+	// steer: -1..1, positive turns left. true when lying on the board again
+	popStep( dt, steer ) {
+
+		this.riseT += dt;
+		const t = this.riseT;
+		this.popAz = this.fpv ? this.heading : this.popAz + steer * dt * ( t > UP ? 1.1 : 0.5 );
+		this.steer = 0;
+		const speed = t < PADDLE_IN ? 3.4 : 3.4 * Math.exp( ( PADDLE_IN - t ) * 0.55 );
+		this.vx += ( Math.sin( this.popAz ) * speed - this.vx ) * Math.min( 1, dt * 4 );
+		this.vz += ( Math.cos( this.popAz ) * speed - this.vz ) * Math.min( 1, dt * 4 );
+		if ( t < SINK + DOWN ) return false;
+		this.state = 'paddle';
+		return true;
+
+	}
+
 	takeOff( gap, dir ) {
 
+		// a wave that arrives under someone already getting up just carries them on
+		if ( this.state !== 'pop' ) this.riseT = 0;
+		else this.riseT = Math.min( this.riseT, UP );
 		this.state = 'ride';
 		this.gap = this.face = gap; // eased onto the face while paddling in
 		this.phase = 0.4;
@@ -438,7 +488,7 @@ export class Rider {
 		this.lost = near || ! line.length ? 0 : this.lost + dt;
 		if ( side ) this.dir = side;
 		this.steer = fwd;
-		const up = this.rideTime > PADDLE_IN + 0.6;
+		const up = this.riseT > PADDLE_IN + 0.8;
 		if ( up ) this.face = Math.max( 1.35, Math.min( 3.2, this.face + fwd * dt * 1.6 ) );
 		else this.face += ( Math.max( 1.5, Math.min( 2.4, this.face ) ) - this.face ) * Math.min( 1, dt * 2.5 );
 		// straight in until the feet are down, then along the wave
@@ -471,7 +521,7 @@ export class Rider {
 		if ( this.state === 'wipe' ) return this.placeWipe( dt );
 		this.board.position.set( 0, 0, 0 );
 		this.board.rotation.set( 0, 0, 0 );
-		const p = this.pos, ride = this.state === 'ride';
+		const p = this.pos, ride = this.state === 'ride', pop = this.state === 'pop';
 		const lag = ride ? Math.hypot( this.vx, this.vz ) * 0.07 : 0;
 		const rises = line.length > 1 ? Math.max( - 0.7, Math.min( 0.7, ( profile( line, lag + 0.7 ) - profile( line, lag - 0.7 ) ) / 1.4 ) ) : 0;
 		this.slope = ( this.slope || 0 ) + ( rises - ( this.slope || 0 ) ) * Math.min( 1, dt * 10 );
@@ -480,20 +530,22 @@ export class Rider {
 		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
 		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : 5 ) );
 		const heading = this.heading;
-		this.rise = ride ? riseAt( this.rideTime ) : 0;
-		this.float = ( this.float ?? 0.07 ) + ( ( this.rise > 1 ? - 0.01 : 0.07 ) - ( this.float ?? 0.07 ) ) * Math.min( 1, dt * 6 );
+		if ( ride ) this.riseT += dt;
+		this.rise = ride || pop && this.riseT < SINK ? riseAt( this.riseT ) : pop ? 3 * ( 1 - smooth( Math.min( 1, ( this.riseT - SINK ) / DOWN ) ) ) : 0;
+		this.float = ( this.float ?? 0.07 ) + ( ( ride && this.rise > 1 ? - 0.01 : 0.07 ) - ( this.float ?? 0.07 ) ) * Math.min( 1, dt * 6 );
 		this.root.position.set( p.x, p.y + this.float, p.z );
 		// bank the board into a carve: how hard the line or the height on the face is changing
-		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : 0;
+		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : pop && this.rise > 2 ? Math.max( - 1, Math.min( 1, turn * 3 ) ) : 0;
 		this.turn += ( carve - this.turn ) * Math.min( 1, dt * 5 );
 		// the board lies on the face: nose up or down it, and one rail higher when running along it
 		const d = heading - this.a0;
 		this.root.rotation.set( - Math.atan( this.slope * Math.cos( d ) ), heading, - this.turn * 0.32 - Math.atan( this.slope * Math.sin( d ) ) * 0.7, 'YXZ' );
 		if ( ! this.model ) return;
 		this.clock += dt;
-		if ( ride && this.rise < 1 ) this.phase += dt * 10; // strokes to catch it
+		if ( ( ride || pop ) && this.riseT < PADDLE_IN ) this.phase += dt * 10; // strokes to catch it
 		const lying = () => new Vector3( 0, 0.2, - 0.95 );
-		if ( this.rise === 0 ) this.showBody( dt, 'prone', this.poseProne(), PRONE, lying );
+		// one kind from the first stroke on: a fade here would hide the push off the deck
+		if ( this.rise === 0 ) this.showBody( dt, ride || pop ? 'ride' : 'prone', this.poseProne(), PRONE, lying );
 		else {
 
 			const r = this.rise, standing = euler( 0, this.dir * Math.PI / 2, 0 );
@@ -501,19 +553,26 @@ export class Rider {
 			const crouched = euler( 0.35, this.dir * 1.15, 0, 'YXZ' );
 			const stand = () => this.poseStand( 0.08 * this.dir, this.turn * this.dir, Math.min( 1, Math.abs( this.turn ) + Math.max( 0, 2 - this.face ) * 0.5 ), Math.sin( this.clock * 2.3 ) + 0.4 * Math.sin( this.clock * 5.1 ) );
 			const bones = r < 1 ? mixBones( this.poseProne(), this.posePress(), r )
-				: r < 2 ? mixBones( this.posePress(), this.poseCrouch(), r - 1 )
+				: r < 1.5 ? mixBones( this.posePress(), this.poseTuck(), r * 2 - 2 )
+					: r < 2 ? mixBones( this.poseTuck(), this.poseCrouch(), r * 2 - 3 )
 					: r < 3 ? mixBones( this.poseCrouch(), stand(), r - 2 ) : stand();
-			const turn = r <= 1 ? PRONE : r < 2 ? PRONE.clone().slerp( crouched, r - 1 ) : r < 3 ? crouched.slerp( standing, r - 2 ) : standing;
+			const turn = r <= 1.5 ? PRONE : r < 2 ? PRONE.clone().slerp( crouched, r * 2 - 3 ) : r < 3 ? crouched.slerp( standing, r - 2 ) : standing;
 			this.showBody( dt, 'ride', bones, turn, ( q ) => {
 
-				if ( r <= 1 ) return lying();
+				const palms = () => this.joint( 'L Hand', q ).add( this.joint( 'R Hand', q ) ).multiplyScalar( 0.5 );
+				if ( r <= 1 ) {
+
+					this.planted = palms().add( lying() );
+					return lying();
+
+				}
 				// weight over the middle of the board, soles on the deck
 				const L = this.joint( 'L Foot', q ), R = this.joint( 'R Foot', q );
 				const on = new Vector3( - ( L.x + R.x ) / 2, 0.14 - Math.min( L.y, R.y ), - ( L.z + R.z ) / 2 );
 				if ( r >= 2 ) return on;
-				// hips lift off the hands, legs tucked through
-				const hop = lying().lerp( on, r - 1 );
-				hop.y += Math.sin( Math.PI * ( r - 1 ) ) * 0.12;
+				// the hands stay planted while the legs come through under them
+				const hop = this.planted ? palms().multiplyScalar( - 1 ).add( this.planted ) : lying();
+				if ( r > 1.5 ) hop.lerp( on, smooth( r * 2 - 3 ) );
 				return hop;
 
 			} );
