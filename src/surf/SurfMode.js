@@ -413,20 +413,22 @@ export class SurfMode extends Rider {
 		const k = this.rise / 3;
 		// eyes drop to the hands while pushing up, then lift to the horizon
 		const push = this.rise < 2.4 ? Math.sin( Math.PI * this.rise / 2.4 ) : 0;
-		let fwd = 0.3 - 0.18 * k, up = 0.82 + 0.8 * k, out = 0;
-		if ( push && this.shown ) {
+		// the lens rides on the posed head in every state, so the shoulders and back stay behind it
+		const eye = new Vector3( 0, 0.6 + 0.86 * k, 0.6 - 0.48 * k );
+		if ( this.shown && this.state !== 'wipe' ) {
 
-			// where the head really is, so the shoulders stay behind the lens
-			const h = this.joint( 'Head', this.shown.turn ).add( this.shown.at ), m = Math.min( 1, push * 2 );
-			fwd += ( h.z + 0.04 - fwd ) * m;
-			up += ( h.y + 0.2 - up ) * m;
-			out = h.x * m;
+			const h = this.joint( 'Head', this.shown.turn ).add( this.shown.at );
+			eye.set( h.x, h.y, h.z + 0.06 * ( 1 - k ) );
 
 		}
+		this.eye ??= eye.clone();
+		this.eye.lerp( eye, 1 - Math.exp( - dt * 16 ) );
+		const at = this.eye.clone().applyQuaternion( this.root.quaternion ); // the board tilts on the face, and the head with it
+		const lean = 0.3 * k; // upright, the face is in front of the neck whichever way it looks
 		this.anchorY += ( p.y - this.anchorY ) * ( 1 - Math.pow( 0.0001, dt ) );
-		const cam = this.camera.position, hs = Math.sin( this.heading ), hc = Math.cos( this.heading );
-		cam.set( p.x + hs * fwd + hc * out, this.anchorY + up - this.down * 1.3, p.z + hc * fwd - hs * out );
-		const el = - ( 0.38 - 0.08 * k ) - 0.62 * push - this.pitch;
+		const cam = this.camera.position;
+		cam.set( p.x + at.x + Math.sin( az ) * lean, this.anchorY + at.y + 0.22 - 0.06 * k - this.down * 1.3, p.z + at.z + Math.cos( az ) * lean );
+		const el = Math.max( - 1.05, - ( 0.38 - 0.08 * k ) - 0.62 * push - this.pitch );
 		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
 		if ( this.state === 'wipe' ) this.camera.rotateZ( this.wipeSide * 0.9 * Math.sin( this.wipeTime * 3.4 ) * Math.exp( - this.wipeTime * 0.9 ) );
 
