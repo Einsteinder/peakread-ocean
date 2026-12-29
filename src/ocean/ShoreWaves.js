@@ -109,7 +109,7 @@ ${ mode === 'normal' ? `	{
 		// (the lumps only exist on the roller: amp is 0 elsewhere)
 		if ( roller != 0.0 ) {
 		let lumpy = sat( perlin2( vec2f( along * 0.045, mW * 3.7 ) ) * 1.2 + 0.55 );
-		let amp = roller * mix( 0.16, 0.4, lumpy );
+		let amp = roller * mix( 0.2, 0.42, lumpy );
 		let q1 = vec2f( along * 0.28, sx * 0.7 - t * 0.8 );
 		let q2 = vec2f( along * 0.8 + 11.3, sx * 1.6 - t * 1.5 );
 		let eL = 0.25;
@@ -288,7 +288,16 @@ fn shoreBar( along: f32 ) -> ShoreBar {
 	let rip = smoothstep( width, 0.985, r );
 	// the bar itself is uneven: broad peaks and lower shoulders
 	let bar = 0.9 + ( sin( along * 0.031 + 7.3 ) * 0.6 + sin( along * 0.083 + 1.1 ) * 0.4 ) * 0.14;
-	return ShoreBar( bar * ( 1.0 - rip * 0.58 ), rip );
+	return ShoreBar( bar * ( 1.0 - rip * 0.42 ), rip );
+}
+
+// Sand bars under the break: the depth the wave feels varies along the beach by some 20 % while its
+// height hardly does. The crest stays one long even line, breaks first over the shallow spots and the
+// break runs along it from there, at about 5 m/s (a peel), instead of a short hump collapsing at once.
+fn shoreSand( along: f32 ) -> f32 {
+	let w = sin( along * 0.023 + 0.6 ) * 1.3;
+	return 1.0 + sin( along * 0.071 + w ) * 0.17 + sin( along * 0.163 + 2.2 - w ) * 0.055
+		+ sin( along * 0.61 + 0.9 ) * 0.012 + sin( along * 1.37 + 4.0 ) * 0.007;
 }
 
 // along-shore phase wobble (in periods): crests bend over the uneven bottom (and run ahead in the
@@ -309,11 +318,11 @@ fn shoreWaveAmp( m: f32, along: f32 ) -> f32 {
 	// peaks ~40-50 m wide with lower shoulders between them, different for every wave (the warp keeps
 	// them from repeating along the beach); each peak breaks first and peels outward from it
 	let warp = sin( along * 0.016 + m * 0.9 ) * 1.6;
-	let a1 = sin( along * 0.062 + m * 1.7 + warp );
-	let a2 = sin( along * 0.13 + m * 4.1 + 1.3 - warp * 0.7 );
+	let a1 = sin( along * 0.041 + m * 1.7 + warp );
+	let a2 = sin( along * 0.09 + m * 4.1 + 1.3 - warp * 0.7 );
 	// (plus a shorter ~20 m variation: bores that rise and sag along the crest, more peel sections)
 	let a3 = sin( along * 0.29 + m * 2.3 + warp * 0.5 ) * 0.6 + sin( along * 0.47 + m * 5.9 + 0.8 ) * 0.4;
-	let alongV = a1 * 0.6 + a2 * 0.4 + a3 * 0.1;
+	let alongV = a1 * 0.6 + a2 * 0.3 + a3 * 0.05;
 	return max( shoreP.amplitude * waveSet * ( 1.0 + rnd * shoreP.variation * 0.5 + alongV * shoreP.variation * 0.7 ) * shoreBar( along ).k, 0.02 );
 }
 
@@ -335,13 +344,13 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 	P.wBore = smoothstep( 0.35, 1.3, P.b );
 	P.Xi = P.H * 0.8; // lip throw at impact
 	// bore height, limited by the depth and fading out in the last few decimetres
-	P.Hb = min( P.H * 0.6, max( d, 0.0 ) * 0.75 ) * ( smoothstep( 0.0, 0.3, d ) * 0.7 + 0.3 );
+	P.Hb = min( P.H * 0.55, max( d, 0.0 ) * 0.65 ) * ( smoothstep( 0.0, 0.3, d ) * 0.7 + 0.3 );
 	P.ycB = mix( P.yc, P.yt * 0.6 + P.Hb, P.wBore ); // crest / roller top
 	P.ytB = mix( P.yt, P.yt * 0.6, P.wBore ); // trough
 	// the collapsing crest moves to where the lip landed (no shift once the bore has run out of height)
 	P.Xc = mix( 0.0, P.Xi - P.Hb * 0.55, P.wBore ) * smoothstep( 0.03, 0.3, P.Hb );
 	// horizontal extent of the face: concave tube face while plunging, short convex roller front on the bore
-	P.Wt = mix( P.H * mix( 0.25, 0.55, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 0.6 + 0.08, P.wBore );
+	P.Wt = mix( P.H * mix( 0.6, 0.95, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 1.5 + 0.12, P.wBore );
 	return P;
 }
 
@@ -355,8 +364,9 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 fn shoreFaceFill( b: f32, s: f32 ) -> f32 {
 	// the crest crumbles first and the whitewater tumbles down the face to its foot: along a
 	// peeling crest the edge of the broken section slants back up to the top of the clean face
-	let k = s * 0.55;
-	return smoothstep( k + 0.12, k + 0.45, b );
+	// (measured down the height of the hollow face, which drops most of it close to the crest)
+	let k = sqrt( max( 1.0 - ( 1.0 - s ) * ( 1.0 - s ), 0.0 ) ) * 0.95;
+	return smoothstep( k + 0.04, k + 0.34, b );
 }
 
 fn shoreWhitewater( xi: f32, lam: f32, P: ShoreBreak ) -> f32 {
@@ -387,8 +397,11 @@ fn shoreProfile( u: f32, lam: f32, P: ShoreBreak, withFoam: bool ) -> ShoreProfi
 	let uf = 0.09;
 	let inFace = u > - uf;
 	let th = clamp( - u / uf, 0.0, 1.0 ) * ${ f( Math.PI / 2 ) };
-	let fx = mix( 1.0 - cos( th ), sin( th ), P.wBore );
-	let fy = mix( 1.0 - sin( th ), cos( th ), P.wBore );
+	// (the bore's front leans back: a rounded top running out into a slope, not an upright wall)
+	let ct = cos( th );
+	let st = sin( th );
+	let fx = mix( 1.0 - ct, mix( st, th / ( PI * 0.5 ), 0.6 ), P.wBore );
+	let fy = mix( 1.0 - st, mix( ct, ct * ct, 0.6 ), P.wBore );
 	let sTr = clamp( ( - u - uf ) / ( 0.5 - uf ), 0.0, 1.0 );
 	let ul = u * lam;
 	let xFront = select( mix( P.Xc + P.Wt, lam * 0.5, sTr ), P.Xc + P.Wt * fx, inFace ) + ul;
@@ -463,7 +476,7 @@ fn shoreCrest( A: f32, d: f32 ) -> vec4f {
 fn shoreBreakDepth( xz: vec2f, dir: vec2f, u: f32, lam: f32, d: f32 ) -> f32 {
 	let pc = xz + dir * ( u * lam );
 	let dc = frame.seaLevel - terrainHeightAt( pc );
-	return mix( dc, d, smoothstep( 0.3, 0.5, abs( u ) ) );
+	return mix( dc, d, smoothstep( 0.3, 0.5, abs( u ) ) ) * shoreSand( dot( xz, vec2f( - dir.y, dir.x ) ) );
 }
 
 // ------------------------------------------------------------ cheap wave direction lookup

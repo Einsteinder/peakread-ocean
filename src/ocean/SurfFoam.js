@@ -165,7 +165,7 @@ function laceData( size, fine ) {
 		const u = ( px + 0.5 ) / size, v = ( py + 0.5 ) / size;
 		// two-level domain warp: organic, curvy strands
 		const w1x = ( fbm( u * 3, v * 3, 3, 3 ) - 0.5 ) * 0.16, w1y = ( fbm( u * 3 + 5.2, v * 3 + 1.3, 3, 7 ) - 0.5 ) * 0.16;
-		const w2x = ( fbm( ( u + w1x ) * 9, ( v + w1y ) * 9, 9, 13 ) - 0.5 ) * 0.07, w2y = ( fbm( ( u + w1x ) * 9 + 2.7, ( v + w1y ) * 9, 9, 17 ) - 0.5 ) * 0.07;
+		const w2x = ( fbm( ( u + w1x ) * 9, ( v + w1y ) * 9, 9, 13 ) - 0.5 ) * 0.15, w2y = ( fbm( ( u + w1x ) * 9 + 2.7, ( v + w1y ) * 9, 9, 17 ) - 0.5 ) * 0.15;
 		const k = py * size + px;
 		UU[ k ] = u + w1x + w2x;
 		VV[ k ] = v + w1y + w2y;
@@ -174,7 +174,7 @@ function laceData( size, fine ) {
 	}
 
 	// pass 2: distance to the nearest strand
-	const N1 = 16, half = 0.5 / N1;
+	const N1 = 8, N2 = 19, half = 0.5 / N1;
 	const D = new Float32Array( N );
 	for ( let py = 0; py < size; py ++ ) for ( let px = 0; px < size; px ++ ) {
 
@@ -184,18 +184,14 @@ function laceData( size, fine ) {
 		// strands 1: edges of a warped cell network (distance to the edge ~ (F2 - F1) / 2, in cells)
 		const [ a1, b1, id1 ] = voronoi( uu * N1, vv * N1, N1, 11 );
 		const dCells = ( b1 - a1 ) * 0.5 / N1;
-		// strands 2: contour loops of the warped noise; distance ~ |n - c| / |grad n| (texture units)
-		const n1 = NC[ k ];
-		const xl = ( px + size - 1 ) % size, xr = ( px + 1 ) % size, yd = ( py + size - 1 ) % size, yu = ( py + 1 ) % size;
-		const gx = ( NC[ py * size + xr ] - NC[ py * size + xl ] ) * size * 0.5;
-		const gy = ( NC[ yu * size + px ] - NC[ yd * size + px ] ) * size * 0.5;
-		const g = Math.max( Math.hypot( gx, gy ), 0.5 );
-		const dLoops = Math.min( Math.abs( n1 - 0.5 ), Math.abs( n1 - 0.36 ), Math.abs( n1 - 0.64 ) ) / g;
+		// a finer net fills some of the big holes (foam holes come in all sizes)
+		const [ a2, b2 ] = voronoi( uu * N2, vv * N2, N2, 37 );
+		const dFine = ( b2 - a2 ) * 0.5 / N2 * 1.6 + 0.05 * sstep( 0.36, 0.56, NC[ k ] ) + 0.008;
 		// normalised by half a cell: 0 on a strand, ~1 in the middle of a hole. Irregular hole edges
 		// (fine noise) and places where the strands break up (gaps).
 		const hi = fbm( u * 24, v * 24, 24, 5, 2 );
-		const gap = sstep( 0.52, 0.36, fbm( u * 10 + 3.1, v * 10, 10, 31 ) );
-		const d = Math.min( dCells * 1.35 + 0.004, dLoops ) / half * ( 0.75 + 0.5 * hi ) + gap * 0.22;
+		const gap = sstep( 0.6, 0.36, fbm( u * 10 + 3.1, v * 10, 10, 31 ) );
+		const d = Math.min( dCells * 1.25, dFine ) / half * ( 0.75 + 0.5 * hi ) + gap * 0.3;
 		const mott = fbm( u * 3, v * 3, 3, 71, 4 );
 		// bubbles: small dots, clustered near the strands
 		const N3 = 120;
@@ -213,7 +209,7 @@ function laceData( size, fine ) {
 	// pass 3: rounded holes: blurred distance inside the holes, the exact one near the strands
 	const D0 = new Float32Array( D );
 	const T = new Float32Array( N );
-	for ( let it = 0; it < 2; it ++ ) {
+	for ( let it = 0; it < 4; it ++ ) {
 
 		for ( let py = 0; py < size; py ++ ) for ( let px = 0; px < size; px ++ ) {
 
@@ -421,8 +417,8 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 			let small = surfFoamBillow( qb * 5.7 + 47.1 ) * smoothstep( 0.09, 0.03, a.footprint );
 			let fizz = surfFoamBillow( qb * 14.0 + 3.9 ) * smoothstep( 0.035, 0.012, a.footprint );
 			lumps = sat( big * 0.55 + mid * 0.35 + small * 0.2 );
-			let A = 0.34; // relief of the lumps (m)
-			reliefPat = big * A + mid * ( A * 0.42 ) + small * ( A * 0.2 ) + fizz * ( A * 0.08 ) + ( 1.0 - lace.x ) * ( A * 0.04 );
+			let A = 0.2; // relief of the lumps (m)
+			reliefPat = big * A + mid * ( A * 0.45 ) + small * ( A * 0.28 ) + fizz * ( A * 0.13 ) + ( 1.0 - lace.x ) * ( A * 0.04 );
 			// the edge of the churn is torn by its lumps into fingers and patches, it never fades out evenly
 			ww = smoothstep( 0.0, 0.3, a.fresh * 1.55 - ( 1.0 - lumps ) * 0.95 - lace.x * 0.2 );
 			wwRelief = reliefPat * ww;
@@ -438,9 +434,9 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 				let hk = surfFoamBillow( ( qb + Ld * d ) * 0.85 );
 				occ = max( occ, smoothstep( 0.0, 0.05, ( hk - big ) * A - tanE * d ) );
 			}
-			wwShadow = 1.0 - occ * mix( 0.85, 0.7, steep );
+			wwShadow = 1.0 - occ * mix( 0.5, 0.4, steep );
 			// crevices between the lumps: occluded from the sky too
-			wwCav = mix( 0.3, 1.0, smoothstep( 0.05, 0.75, lumps ) );
+			wwCav = mix( 0.62, 1.0, smoothstep( 0.05, 0.75, lumps ) );
 		}
 
 		// --- whitewater: the aerated mass of a roller / plunge / swash front. Dense and opaque, its
@@ -454,7 +450,9 @@ fn surfFoamShading( a: SurfFoamArgs ) -> SurfFoamInfo {
 		// (w: strand half-width; the pattern covers 6% of the area at w = 0.1, 34% at 0.3, 82% at 0.6)
 		let c = sat( ( a.sim + max( coverage - a.sim - a.fresh, 0.0 ) * 0.5 - 0.05 ) / 0.95 );
 		// hole edges are ragged (bubble clusters), hole sizes vary between patches
-		let w = max( pow( c, 1.4 ) * 0.9 * ( lace.z * 0.5 + 0.75 ) + ( lace.y - 0.5 ) * 0.06, 0.0 );
+		// (and the foam lies in patches and streaks of a few metres with clearer water between them)
+		let patchy = perlin2( xz * 0.16 + 3.7 ) * 0.7 + perlin2( xz * 0.47 + 9.1 ) * 0.45;
+		let w = max( pow( c, 1.4 ) * 0.95 * ( lace.z * 0.6 + 0.7 ) * clamp( 1.0 + patchy * mix( 1.7, 0.4, c ), 0.15, 1.7 ) + ( lace.y - 0.5 ) * 0.06, 0.0 );
 		let soft = 0.05 + a.footprint * 4.5;
 		let mat = ( 1.0 - smoothstep( w - soft, w + soft, lace.x ) ) * smoothstep( 0.0, 0.05, c );
 		// scattered bubbles in the holes next to the strands
@@ -514,7 +512,7 @@ fn surfFoamLight( info: SurfFoamInfo, N: vec3f, L: vec3f, V: vec3f, sun: vec3f, 
 	// foam lets light diffuse into it (wrapped lighting); churning whitewater much less so: its sides
 	// facing away from the sun are shaded grey-blue by the sky, its caps sunlit, its crevices in the
 	// shadow of the lumps around them
-	let wrap = mix( 0.45, 0.12, ww );
+	let wrap = mix( 0.45, 0.34, ww );
 	let diff = sat( NdL * ( 1.0 - wrap ) + wrap ) * mix( 1.0, info.selfShadow, ww );
 	// dips between the lumps are shaded by the lumps around them (sky occlusion)
 	let ao = mix( mix( 1.0, info.height * 0.3 + 0.76, info.surf ), cavity, ww );
@@ -528,7 +526,7 @@ fn surfFoamLight( info: SurfFoamInfo, N: vec3f, L: vec3f, V: vec3f, sun: vec3f, 
 	let sky = frame.skyIrradiance;
 	let skyGrey = vec3f( dot( sky, vec3f( 0.2126, 0.7152, 0.0722 ) ) );
 	let amb = mix( sky, skyGrey, ww * 0.2 ) * ao + sunW * ( ww * 0.05 ) * ao;
-	return ( sunW * ( diff * mix( 1.0, sqrt( cavity ), ww ) / PI + transCol * trans ) + amb ) * mix( 0.86, 0.66, ww );
+	return ( sunW * ( diff * mix( 1.0, sqrt( cavity ), ww ) / PI + transCol * trans ) + amb ) * mix( 0.86, 0.8, ww );
 }
 `;
 

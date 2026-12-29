@@ -256,7 +256,8 @@ fn breakersProcessCrest( i: u32, pc: vec2f, m: f32 ) {
 	let ground = terrainHeightAt( pc );
 	let depth = frame.seaLevel - ground;
 	let A = shoreWaveAmp( m, along );
-	let cr = shoreCrest( A, depth ); // ( b, H, trough, lipThrow )
+	let dB = depth * shoreSand( along ); // as shoreBreakDepth
+	let cr = shoreCrest( A, dB ); // ( b, H, trough, lipThrow )
 	let b = cr.x;
 	let env = smoothstep( 26.0, 13.0, depth ) * sat( ph.exposure * 1.4 ) * shoreP.enabled;
 
@@ -264,9 +265,9 @@ fn breakersProcessCrest( i: u32, pc: vec2f, m: f32 ) {
 	if ( b > -0.6 && env > 0.3 && depth > 0.12 ) {
 		let c = sqrt( clamp( depth, 0.3, 25.0 ) * BRK_GRAVITY );
 		let lam = c * shoreP.period;
-		let s0 = shoreShape( 0.0, A, depth, lam );
+		let s0 = shoreShape( 0.0, A, dB, lam );
 		let ub = 0.4 / lam;
-		let s1 = shoreShape( ub, A, depth, lam );
+		let s1 = shoreShape( ub, A, dB, lam );
 		let fd = breakersFftDisp( pc, depth );
 		let d3 = vec3f( dir.x, 0.0, dir.y );
 		let root = vec3f( pc.x, frame.seaLevel, pc.y ) + d3 * ( s0.x * env ) + vec3f( 0.0, s0.y * env, 0.0 ) + fd;
@@ -280,7 +281,7 @@ fn breakersProcessCrest( i: u32, pc: vec2f, m: f32 ) {
 		breakersCrestW[ k ] = vec4f( root, b );
 		breakersCrestW[ k + 1u ] = vec4f( back, H );
 		breakersCrestW[ k + 2u ] = vec4f( dir, trough, id );
-${ spray ? '		breakersEmit( i, slot, root, dir, b, H, trough, c, m, depth, shoreBore( A, depth ) );' : '' }
+${ spray ? '		breakersEmit( i, slot, root, dir, b, H, trough, c, m, depth, shoreBore( A, dB ) );' : '' }
 	}
 }
 
@@ -371,9 +372,11 @@ fn breakersFacePoint( C: BrkCtx, sp: f32 ) -> BrkPN {
 	let th = sp * ${ f( Math.PI / 2 ) };
 	let ct = cos( th );
 	let st = sin( th );
-	let fx = mix( 1.0 - ct, st, C.wB );
-	let fy = mix( 1.0 - st, ct, C.wB );
-	let n = normalize( C.d3 * ( C.Yi * mix( ct, st, C.wB ) ) + up * ( C.Wt * mix( st, ct, C.wB ) + 0.02 ) );
+	let fx = mix( 1.0 - ct, mix( st, sp, 0.6 ), C.wB );
+	let fy = mix( 1.0 - st, mix( ct, ct * ct, 0.6 ), C.wB );
+	let dy = mix( ct, st * ( 0.4 + 1.2 * ct ), C.wB );
+	let dx = mix( st, ct * 0.4 + 0.38, C.wB );
+	let n = normalize( C.d3 * ( C.Yi * dy ) + up * ( C.Wt * dx + 0.02 ) );
 	let p = C.root + C.d3 * ( C.Wt * fx );
 	return BrkPN( vec3f( p.x, C.trough + C.Yi * fy, p.z ), n );
 }

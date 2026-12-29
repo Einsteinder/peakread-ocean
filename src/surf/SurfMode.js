@@ -17,7 +17,7 @@ export class SurfMode extends Rider {
 		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 1.05;
 		app.shore.variation.value = 0.35; // every wave of a set is worth riding
 		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.35; // low warm sun: long glints and lit spray
-		app.shore.period.value = 12;
+		app.shore.period.value = 10.5;
 		// these waves crumble from the crest: no sheet of water thrown clear of the face
 		app.breakers.mesh.visible = false;
 
