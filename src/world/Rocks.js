@@ -178,10 +178,10 @@ export class Rocks {
 
 		};
 
-		const add = ( x, z, size, style, { sink = 0.3, tilt = 0.25, align = 0.5, tumble = 0 } = {} ) => {
+		const add = ( x, z, size, style, { sink = 0.3, tilt = 0.25, align = 0.5, tumble = 0, force = false } = {} ) => {
 
 			const h = T.heightAt( x, z );
-			if ( blocked( x, z, size, h ) || ! free( x, z, size ) ) return false;
+			if ( ! force && ( blocked( x, z, size, h ) || ! free( x, z, size ) ) ) return false;
 			T.normalAt( x, z, n );
 			const st = ROCK_STYLES[ style ].scale;
 			const sx = size * ( 0.8 + 0.4 * rand() ), sy = size * ( 0.75 + 0.5 * rand() ), sz = size * ( 0.8 + 0.4 * rand() );
@@ -232,6 +232,22 @@ export class Rocks {
 
 		}
 
+		// ---- armour stone piled on the jetties and breakwaters of the surf spots
+		const { structures = [], shelf = 0 } = T.site || {};
+		for ( const { pts, w } of structures ) for ( let i = 1; i < pts.length; i ++ ) {
+
+			const [ ax, az ] = pts[ i - 1 ], [ bx, bz ] = pts[ i ], len = Math.hypot( bx - ax, bz - az );
+			const ux = ( bx - ax ) / len, uz = ( bz - az ) / len;
+			for ( let s = 0; s < len + w * 0.5; s += 1.9 ) for ( let o = - w; o <= w; o += 2.1 ) {
+
+				const a = s + ( rand() - 0.5 ) * 1.4, b = o + ( rand() - 0.5 ) * 1.4;
+				const x = ax + ux * a - uz * b, z = az + uz * a + ux * b;
+				add( x, z, 0.95 + rand() * 0.75, pick( [ 3, 3, 1, 1 ] ), { sink: 0.3, tilt: 0.9, align: 0.4, tumble: 0.4, force: true } );
+
+			}
+
+		}
+
 		// ---- grid scan: shore boulders, talus, hillside outcrops, headland scatter
 		const step = 2.2;
 		for ( let z = - 880; z < 330; z += step ) {
@@ -248,7 +264,7 @@ export class Rocks {
 
 					// rocky shore: boulder fields in the splash zone, partially submerged, in clusters
 					// (sparser toward the bay so its ends stay readable)
-					if ( r < 0.45 ) continue;
+					if ( r < 0.45 || ( shelf && h < 0.5 ) ) continue; // (a bare reef flat has no boulders in the surf)
 					const cl = sstep( - 0.05, 0.45, clusterNoise.noise( jx / 23, jz / 23 ) );
 					const bay = Math.abs( jx - 10 ) < 210 && jz > - 130 && jz < 80 ? 0.35 : 1;
 					const p = 0.09 * cl * bay * sstep( 0.45, 0.8, r ) * ( h > - 2.5 ? 1 : 0.35 );

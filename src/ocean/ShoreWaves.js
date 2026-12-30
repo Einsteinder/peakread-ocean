@@ -189,6 +189,16 @@ export class ShoreWaves {
 			runup: [ 'f32', 1.0 ],
 			enabled: [ 'f32', 1.0 ],
 			turbidity: [ 'f32', 0.16 ], // sediment + bubble scattering in the surf zone (1/m)
+			// the sand banks / reef / point under the surf (per spot, see surf/Spots.js and shoreBank)
+			bankLength: [ 'f32', 110 ], // spacing of the peaks along the beach (m)
+			bankShift: [ 'f32', 0.226 ], // where they sit
+			bankMeander: [ 'f32', 0.1 ], // irregularity of the spacing
+			bankRight: [ 'f32', 0.5 ], // share of a bank that peels toward +along: .5 A-frame, ~.9 rights, ~.1 lefts
+			bankHeight: [ 'f32', 0.36 ], // how much lower the wave is in the channel
+			bankDepth: [ 'f32', 0.62 ], // how much deeper the channel is
+			hollow: [ 'f32', 0.55 ], // 0 crumbling face .. 1 thrown, round barrel
+			faceWidth: [ 'f32', 1 ], // horizontal width of the face, relative
+			tilt: [ 'f32', 0 ], // oblique swell (points): periods of delay per metre along the crest
 			// direction texture region (buildDirTexture); dirOn = 0 until it exists
 			dirMin: [ 'vec2f', new Vector2() ],
 			dirSize: [ 'f32', 1 ],
@@ -204,6 +214,7 @@ export class ShoreWaves {
 		this.runup = F.runup;
 		this.enabled = F.enabled;
 		this.turbidity = F.turbidity;
+		for ( const k of [ 'bankLength', 'bankShift', 'bankMeander', 'bankRight', 'bankHeight', 'bankDepth', 'hollow', 'faceWidth', 'tilt' ] ) this[ k ] = F[ k ];
 		this.dirMin = F.dirMin;
 		this.dirSize = F.dirSize;
 		this.time = G.time;
@@ -275,7 +286,7 @@ struct ShoreRunup { tau: f32, Rt: f32, inland: f32, RhMax: f32, su: f32, sb: f32
 
 fn shoreHash1( x: f32 ) -> f32 { return fract( sin( x * 127.1 + 311.7 ) * 43758.5453 ); }
 
-// Bathymetry along the beach that the travel-time field doesn't resolve: a sand bank every ~110 m
+// Bathymetry along the beach that the travel-time field doesn't resolve: a bank every bankLength m
 // (irregular spacing) with a deeper channel on either side, like the peaks at Lower Trestles. A wave
 // breaks first over the middle of the bank; from there the break runs outward along the crest, left
 // and right, all the way to the channels, where the wave is a low unbroken shoulder.
@@ -283,8 +294,10 @@ fn shoreHash1( x: f32 ) -> f32 { return fract( sin( x * 127.1 + 311.7 ) * 43758.
 // along the crest at a steady speed (a rounded profile lets a wide section collapse at once and then
 // go straight in).
 fn shoreBank( along: f32 ) -> f32 {
-	let g = along / 110.0 + 0.226 + sin( along * 0.019 + 0.46 ) * 0.1;
-	let t = abs( g - floor( g + 0.5 ) ) * 2.0;
+	let g = along / shoreP.bankLength + shoreP.bankShift + sin( along * 0.019 + 0.46 ) * shoreP.bankMeander;
+	let c = g - floor( g );
+	let r = shoreP.bankRight;
+	let t = select( ( 1.0 - c ) / ( 1.0 - r ), c / r, c < r );
 	return ( sqrt( t * t + 0.01 ) - 0.1 ) / 0.905;
 }
 
@@ -292,13 +305,13 @@ fn shoreBank( along: f32 ) -> f32 {
 struct ShoreBar { k: f32, rip: f32 };
 fn shoreBar( along: f32 ) -> ShoreBar {
 	let t = shoreBank( along );
-	return ShoreBar( 1.08 - t * 0.36, smoothstep( 0.6, 1.0, t ) );
+	return ShoreBar( 1.08 - t * shoreP.bankHeight, smoothstep( 0.6, 1.0, t ) );
 }
 
 // The depth the wave feels, relative to the smooth beach: a wave breaks where the real depth is
 // db / shoreSand, so its inverse is what falls linearly from the bank to the channel.
 fn shoreSand( along: f32 ) -> f32 {
-	return 1.0 / ( 1.1 - shoreBank( along ) * 0.62 )
+	return 1.0 / ( 1.1 - shoreBank( along ) * shoreP.bankDepth )
 		+ sin( along * 0.61 + 0.9 ) * 0.012 + sin( along * 1.37 + 4.0 ) * 0.007;
 }
 
@@ -307,7 +320,7 @@ fn shoreSand( along: f32 ) -> f32 {
 fn shoreWobble( along: f32 ) -> f32 {
 	return sin( along * 0.029 + 0.7 ) * 0.07 + sin( along * 0.083 + 2.1 ) * 0.035
 		+ sin( along * 0.19 + 0.4 ) * 0.01 + sin( along * 0.37 + 2.6 ) * 0.003
-		+ shoreBank( along ) * 0.06;
+		+ shoreBank( along ) * 0.06 - along * shoreP.tilt;
 }
 
 // ------------------------------------------------------------ per-wave height
@@ -354,7 +367,7 @@ fn shoreBreakParams( A: f32, d: f32 ) -> ShoreBreak {
 	// the collapsing crest moves to where the lip landed (no shift once the bore has run out of height)
 	P.Xc = mix( 0.0, P.Xi - P.Hb * 0.55, P.wBore ) * smoothstep( 0.03, 0.3, P.Hb );
 	// horizontal extent of the face: concave tube face while plunging, short convex roller front on the bore
-	P.Wt = mix( P.H * mix( 1.15, 1.3, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 1.5 + 0.12, P.wBore );
+	P.Wt = mix( P.H * shoreP.faceWidth * mix( 1.15, 1.3, smoothstep( 0.1, 0.9, P.b ) ), P.Hb * 1.5 + 0.12, P.wBore );
 	return P;
 }
 
@@ -407,7 +420,7 @@ fn shoreProfile( u: f32, lam: f32, P: ShoreBreak, withFoam: bool ) -> ShoreProfi
 	// (the clean face is an open slope, rounded at the top, steepest above the middle, running out into
 	// the flat water ahead; only the short section that is throwing right now hollows out)
 	let tf = th / ( PI * 0.5 );
-	let hollow = smoothstep( -0.1, 0.5, P.b ) * 0.55;
+	let hollow = smoothstep( -0.1, 0.5, P.b ) * shoreP.hollow;
 	let fyC = mix( cos( pow( tf, 0.8 ) * PI ) * 0.5 + 0.5, 1.0 - st, hollow );
 	let fx = mix( mix( tf, 1.0 - ct, hollow ), mix( st, th / ( PI * 0.5 ), 0.6 ), P.wBore );
 	let fy = mix( fyC, mix( ct, ct * ct, 0.6 ), P.wBore );

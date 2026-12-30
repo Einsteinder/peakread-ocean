@@ -520,7 +520,9 @@ ${ hasMedium ? `		// surf zone: sand and bubbles stirred up by the breakers (see
 		// side-lit waves glow green too, not only when looking straight into the sun)
 		let back = pow( sat( dot( vH, - lH ) * 0.6 + 0.4 ), 2.5 );
 		let crest = sat( vHeight * 0.9 + 0.1 ) * ( sat( ( 1.0 - N.y ) * 4.0 ) + 0.25 );
-		let sssCol = vec3f( 0.12, 0.55, 0.45 ) * 0.06;
+		// (turquoise in clear water, dull in water that swallows more light)
+		let sssClear = vec3f( 0.12, 0.55, 0.45 ) * 0.06 * exp( ( vec3f( 0.42, 0.075, 0.035 ) - frame.waterAbsorption ) * 5.0 );
+		let sssCol = mix( sssClear, vec3f( 0.42, 0.7, 0.52 ) * sssClear.g, sat( ( frame.waterAbsorption.b - 0.05 ) * 3.5 ) );
 		let sss = sunLight * sssCol * back * crest * mat.sss * smoothstep( 0.0, 0.12, L.y );
 
 		// the bead of the meniscus shades the sand right under it

@@ -6,6 +6,7 @@ import { loadGLB } from '../engine/loaders/GLTF.js';
 import { prepare, mergePrepared } from '../world/boat/GeoKit.js';
 import { createBoardMaterial, wetSurfer } from './WetLook.js';
 import { SPRAY } from '../fx/Spray.js';
+import { G } from '../engine/render/Frame.js';
 
 const FROM = - 6, STEP = 0.75; // metres relative to the rider, + is out to sea
 
@@ -284,13 +285,16 @@ export class Rider {
 
 		const q = this.query, line = [];
 		if ( ! q.cpuValid ) return line;
+		// a late read-back shows the wave where it was: carry it on by the distance it ran since
+		const late = Math.max( 0, Math.min( 0.8, G.time.value - q.resultTime - 0.07 ) );
+		const run = late * Math.sqrt( 9.81 * Math.max( 0.5, - this.terrain.heightAt( this.pos.x, this.pos.z ) ) );
 		for ( let i = 0; i < this.samples; i ++ ) {
 
 			const k = ( this.slot + i ) * 4;
 			const h = q.cpu[ k ];
 			const x = q.resultInputs[ k ], z = q.resultInputs[ k + 1 ];
 			// s: distance from the rider toward the open sea
-			if ( Number.isFinite( h ) && z !== 0 ) line.push( { s: ( x - this.pos.x ) * this.sea.x + ( z - this.pos.z ) * this.sea.z, h } );
+			if ( Number.isFinite( h ) && z !== 0 ) line.push( { s: ( x - this.pos.x ) * this.sea.x + ( z - this.pos.z ) * this.sea.z - run, h } );
 
 		}
 

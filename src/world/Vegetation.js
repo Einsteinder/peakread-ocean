@@ -93,7 +93,7 @@ const CANOPY_FAR = [ 2600, 2800 ];
 
 export class Vegetation {
 
-	constructor( { scene, terrain, village = null } ) {
+	constructor( { scene, terrain, village = null, select = null } ) {
 
 		this.scene = scene;
 		this.terrain = terrain;
@@ -104,7 +104,8 @@ export class Vegetation {
 		const t0 = performance.now();
 		const site = new VegSite( terrain, villageObstacles( village ) );
 		this.site = site;
-		const recs = scatterVegetation( site );
+		let recs = scatterVegetation( site );
+		if ( select ) recs = select( recs ); // what grows at this spot
 		this.records = recs;
 		const t1 = performance.now();
 		const grassMask = buildGrassMask( site );

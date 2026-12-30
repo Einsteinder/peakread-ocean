@@ -17,8 +17,34 @@ const ellipseDist = ( x, z, cx, cz, rx, rz ) => {
 
 };
 
-// central bay: the beach and its underwater profile stay smooth (the surf is tuned for it)
-const beachZoneAt = ( x, z ) => ( 1 - smoothstep( 120, 205, Math.abs( x - 10 ) ) ) * ( 1 - smoothstep( 40, 140, z + 40 ) ) * smoothstep( - 260, - 120, z );
+// central bay: the beach and its underwater profile stay smooth (the surf is tuned for it).
+// On an open, straight coast the beach runs on to both ends of the map
+const bayZone = ( x, z ) => ( 1 - smoothstep( 120, 205, Math.abs( x - 10 ) ) ) * ( 1 - smoothstep( 40, 140, z + 40 ) ) * smoothstep( - 260, - 120, z );
+const straightZone = ( x, z ) => ( 1 - smoothstep( 760, 880, Math.abs( x ) ) ) * ( 1 - smoothstep( 40, 140, z + 40 ) ) * smoothstep( - 260, - 120, z );
+
+// what a surf spot (surf/Spots.js) can change about the coast
+const DEFAULT_SITE = {
+	straight: false, // no headlands: an open coast from one end of the map to the other
+	massif: 1, // height of the mountains behind the beach
+	depths: [ [ 0, 0 ], [ 70, 3.5 ], [ 260, 14.9 ], [ 700, 45.7 ] ], // [distance from the shore, depth]
+	inland: 1, // slope of the ground behind the beach
+	cliffs: 0, // height of the cliffs right behind the beach (m)
+	reef: true, // the coral reef platform
+	structures: [], // jetties and breakwaters: { pts: [[x, z], ...], w: half width, top: crest height }
+	shelf: 0, // bare rock / reef seabed out to this distance from the shore (m)
+	seagrass: 1, rubble: 1, // share of the dark patches on the seabed
+	plugs: true, // rock towers on the summit ridge
+};
+
+const profile = ( pts, d ) => {
+
+	let i = 1;
+	while ( i < pts.length - 1 && d > pts[ i ][ 0 ] ) i ++;
+	const [ d0, y0 ] = pts[ i - 1 ], [ d1, y1 ] = pts[ i ];
+	if ( d > d1 ) return y1 + ( d - d1 ) * 0.05;
+	return y0 + ( y1 - y0 ) * ( d - d0 ) / ( d1 - d0 );
+
+};
 
 const RES = 2048; // 1 m texels over the 2048 m domain
 
@@ -43,8 +69,11 @@ const VILLAGE = WORLD.village.center;
 //            rubble, then the rock / sand / path / gully masks
 export class TerrainData {
 
-	constructor( seed = 7 ) {
+	constructor( seed = 7, site = {} ) {
 
+		this.site = { ...DEFAULT_SITE, ...site };
+		this._zone = this.site.straight ? straightZone : bayZone;
+		this.struct = null; // man-made / cliff rock mask, built when the site has any
 		this.size = WORLD.terrainSize;
 		this.res = RES;
 		this.texel = this.size / this.res;
@@ -76,7 +105,7 @@ export class TerrainData {
 	coastDistance( x, z ) {
 
 		const F = this._fields( x, z, false );
-		const beachZone = beachZoneAt( x, z );
+		const beachZone = this._zone( x, z );
 		return { d: this._coast( x, z, F, beachZone ), beachZone };
 
 	}
@@ -118,12 +147,13 @@ export class TerrainData {
 		const n = this.noise, n3 = this.noise3;
 		const wx = x + n.fbm( x / 300, z / 300, 3 ) * 60 + n3.fbm( x / 130, z / 130, 2 ) * 28;
 		const wz = z + n.fbm( x / 300 + 7.1, z / 300 - 3.3, 3 ) * 60 + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28;
-		return ridgeEnvelope( wx, wz );
+		return ridgeEnvelope( wx, wz ) * this.site.massif;
 
 	}
 
 	_coast( x, z, F, bz ) {
 
+		if ( this.site.straight ) return z + 42 + F.und * 5;
 		const dBody = ellipseDist( x, z, 0, - 442, 565, 400 );
 		const dW = ellipseDist( x, z, - 272, - 25, 92, 205 );
 		const dE = ellipseDist( x, z, 288, - 12, 108, 228 );
@@ -139,14 +169,15 @@ export class TerrainData {
 	_base( x, z, F, out ) {
 
 		const n = this.noise, n2 = this.noise2;
-		const bz = beachZoneAt( x, z );
+		const bz = this._zone( x, z );
 		const d = this._coast( x, z, F, bz );
 
 		// rocky headlands and outer coast
 		const headland = Math.max(
 			1 - smoothstep( 60, 140, Math.hypot( ( x + 272 ) * 0.9, ( z + 25 ) * 0.45 ) ),
 			1 - smoothstep( 60, 150, Math.hypot( ( x - 288 ) * 0.9, ( z + 12 ) * 0.45 ) ) );
-		const rm = Math.max( headland, 1 - bz * 1.4 );
+		const site = this.site;
+		const rm = site.straight ? 0 : Math.max( headland, 1 - bz * 1.4 );
 		let rock = 0;
 		if ( rm > 0.35 ) rock = smoothstep( 0.35, 0.75, clamp( rm * ( 0.55 + 0.45 * n2.fbm( x / 60, z / 60, 3 ) ), 0, 1 ) );
 
@@ -154,11 +185,7 @@ export class TerrainData {
 
 		if ( d >= 0 ) {
 
-			let depth;
-			if ( d < 70 ) depth = d * 0.05;
-			else if ( d < 260 ) depth = 3.5 + ( d - 70 ) * 0.06;
-			else if ( d < 700 ) depth = 14.9 + ( d - 260 ) * 0.07;
-			else depth = 45.7 + ( d - 700 ) * 0.05;
+			let depth = profile( site.depths, d );
 			depth = Math.min( depth, 85 );
 			depth *= lerp( 1, 2.4, rock * ( 1 - smoothstep( 150, 400, d ) ) );
 
@@ -174,7 +201,7 @@ export class TerrainData {
 			const rc = WORLD.reef.center;
 			const rd = Math.hypot( x - rc.x, z - rc.z );
 			const reefMask = 1 - smoothstep( WORLD.reef.radius * 0.35, WORLD.reef.radius, rd );
-			if ( reefMask > 0 ) {
+			if ( site.reef && reefMask > 0 ) {
 
 				const bumps = n2.ridged( x / 11, z / 11, 4 ) * 2.8 + n.fbm( x / 5, z / 5, 2 ) * 0.5;
 				h += reefMask * ( 1.2 + bumps );
@@ -193,11 +220,29 @@ export class TerrainData {
 			let beach;
 			if ( e < 38 ) beach = e * 0.068;
 			else if ( e < 70 ) beach = 2.584 + ( e - 38 ) * 0.03;
-			else if ( e < 230 ) beach = 3.544 + ( e - 70 ) * 0.075;
-			else beach = 15.544 + ( e - 230 ) * 0.04;
+			else if ( e < 230 ) beach = 3.544 + ( e - 70 ) * 0.075 * site.inland;
+			else beach = 3.544 + ( 12 + ( e - 230 ) * 0.04 ) * site.inland;
 
 			const dunes = e > 25 && e < 240 ? smoothstep( 25, 60, e ) * ( 1 - smoothstep( 120, 240, e ) ) * n2.fbm( x / 30, z / 30, 3 ) * 0.9 : 0;
 			h = beach + dunes;
+
+			// a wall of eroded cliffs close behind the beach, cut by gullies
+			if ( site.cliffs > 0 ) {
+
+				const foot = 58 + n.fbm( x / 90, 4.4, 2 ) * 16;
+				const gul = n2.ridged( x / 46 + n.noise( x / 30, z / 40 ) * 0.5, z / 210, 4 );
+				const top = site.cliffs * ( 1 + n.fbm( x / 180, 9.7, 2 ) * 0.35 );
+				const u = e - foot - gul * 16;
+				if ( u > 0 ) {
+
+					// talus slope, then steep benches up to the mesa
+					const face = Math.min( u, 14 ) * 0.7 + Math.max( u - 14, 0 ) * ( 1.75 + n2.noise( x / 21, z / 21 ) * 0.5 );
+					const ledge = Math.sin( face * 0.42 + n.noise( x / 40, z / 40 ) * 2 ) * 1.3 * smoothstep( 8, 20, face );
+					h = Math.max( h, h - softRamp( h + face + ledge - top, 9 ) + face + ledge );
+
+				}
+
+			}
 
 			// sea cliffs on the rocky coast
 			const cliffZone = rock * ( 1 - smoothstep( 90, 170, e ) );
@@ -226,7 +271,7 @@ export class TerrainData {
 				}
 
 				// volcanic plugs: sheer rock towers crowning the summit ridge
-				for ( const [ px, pz, R, H ] of PLUGS ) {
+				for ( const [ px, pz, R, H ] of site.plugs ? PLUGS : [] ) {
 
 					const dx = x - px, dz = z - pz;
 					const r2 = dx * dx + dz * dz;
@@ -297,7 +342,7 @@ export class TerrainData {
 				// massif envelope only over the island body
 				if ( ellipseDist( x, z, 0, - 442, 640, 470 ) < 0 || ellipseDist( x, z, - 272, - 25, 160, 280 ) < 0 || ellipseDist( x, z, 288, - 12, 170, 300 ) < 0 ) {
 
-					AE[ k ] = ridgeEnvelope( wx + n3.fbm( x / 130, z / 130, 2 ) * 28, wz + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28 );
+					AE[ k ] = ridgeEnvelope( wx + n3.fbm( x / 130, z / 130, 2 ) * 28, wz + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28 ) * this.site.massif;
 
 				}
 
@@ -370,6 +415,7 @@ export class TerrainData {
 		this._scarp( H, D, R0, BZ );
 		tick( 'scarp' );
 
+		this._structures( H, D );
 		this._seabed( H, R0 );
 		tick( 'seabed' );
 
@@ -496,7 +542,7 @@ export class TerrainData {
 		const res = RES, o = this.origin, n = this.noise, n2 = this.noise2, n3 = this.noise3;
 
 		// ---- sea stacks: steep columns with a rubble skirt
-		for ( const [ sx, sz, r, hgt ] of SEA_STACKS ) {
+		for ( const [ sx, sz, r, hgt ] of this.site.straight ? [] : SEA_STACKS ) {
 
 			const R = r * 2.4;
 			const i0 = Math.max( 1, Math.floor( sx - R - o ) ), i1 = Math.min( res - 2, Math.ceil( sx + R - o ) );
@@ -558,7 +604,8 @@ export class TerrainData {
 		// ---- the bay beach: cusps in the swash zone, a longshore bar, a berm crest and dune ridges
 		{
 
-			const i0 = Math.floor( - 200 - o ), i1 = Math.ceil( 230 - o );
+			const straight = this.site.straight;
+			const i0 = Math.floor( ( straight ? - 880 : - 200 ) - o ), i1 = Math.ceil( ( straight ? 880 : 230 ) - o );
 			const j0 = Math.floor( - 170 - o ), j1 = Math.ceil( 160 - o );
 			for ( let j = j0; j <= j1; j ++ ) for ( let i = i0; i <= i1; i ++ ) {
 
@@ -646,7 +693,8 @@ export class TerrainData {
 
 		const res = RES, o = this.origin, n = this.noise, n2 = this.noise2, n3 = this.noise3;
 		const scarp = this.scarp;
-		const i0 = Math.floor( - 200 - o ), i1 = Math.ceil( 230 - o );
+		const straight = this.site.straight;
+			const i0 = Math.floor( ( straight ? - 880 : - 200 ) - o ), i1 = Math.ceil( ( straight ? 880 : 230 ) - o );
 		const j0 = Math.floor( - 190 - o ), j1 = Math.ceil( 0 - o );
 		for ( let j = j0; j <= j1; j ++ ) for ( let i = i0; i <= i1; i ++ ) {
 
@@ -697,6 +745,61 @@ export class TerrainData {
 	// rubble / rock heads, 1.5 - 12 m deep. Nothing in the swash zone, the first ~1.2 m of depth,
 	// the sandy channel along the pier or the reef core (the reef system dresses that). Meadows
 	// sit a little proud of the sand (sediment trapped by the blades), rubble heads are knobbly.
+	// jetties, breakwaters, cliff faces and the bare reef shelf: solid rock whatever the slope says
+	_structures( H, D ) {
+
+		const { structures, cliffs, shelf } = this.site;
+		if ( ! structures.length && ! cliffs && ! shelf ) return;
+		const res = RES, o = this.origin, n = this.noise, n2 = this.noise2, n3 = this.noise3;
+		const S = this.struct = new Uint8Array( res * res );
+
+		if ( cliffs || shelf ) for ( let j = 2; j < res - 2; j ++ ) for ( let i = 2; i < res - 2; i ++ ) {
+
+			const k = j * res + i, d = D[ k ];
+			if ( cliffs && d < - 50 && d > - 190 ) {
+
+				const slope = Math.hypot( H[ k + 2 ] - H[ k - 2 ], H[ k + 2 * res ] - H[ k - 2 * res ] ) / 4;
+				S[ k ] = Math.round( smoothstep( 0.62, 1.0, slope ) * 235 );
+
+			} else if ( shelf && d > 14 && d < shelf + 30 ) {
+
+				// lava and coral benches with pale sand between them
+				const x = o + i + 0.5, z = o + j + 0.5;
+				const m = smoothstep( - 0.22, 0.06, n.fbm( x / 17, z / 17, 3 ) + 0.1 ) * smoothstep( 14, 30, d ) * ( 1 - smoothstep( shelf - 10, shelf + 30, d ) );
+				S[ k ] = Math.round( m * 215 );
+				H[ k ] = Math.min( H[ k ] + m * ( n2.ridged( x / 6, z / 6, 3 ) * 0.5 - 0.2 ), Math.max( H[ k ], - 0.7 ) );
+
+			}
+
+		}
+
+		for ( const { pts, w, top } of structures ) {
+
+			let x0 = Infinity, x1 = - Infinity, z0 = Infinity, z1 = - Infinity;
+			for ( const [ px, pz ] of pts ) {
+
+				x0 = Math.min( x0, px ); x1 = Math.max( x1, px ); z0 = Math.min( z0, pz ); z1 = Math.max( z1, pz );
+
+			}
+
+			const R = w * 3 + 4;
+			for ( let j = Math.floor( z0 - R - o ); j <= Math.ceil( z1 + R - o ); j ++ ) for ( let i = Math.floor( x0 - R - o ); i <= Math.ceil( x1 + R - o ); i ++ ) {
+
+				const x = o + i + 0.5, z = o + j + 0.5, k = j * res + i;
+				const [ dist ] = polylineDistance( pts, x, z );
+				// armour stone: a flat crest, sides at about 1:1.5, every block its own height
+				const block = ( n3.noise( x / 2.1, z / 2.1 ) * 0.5 + n2.noise( x / 1.3, z / 1.3 ) * 0.35 ) * 0.8;
+				const h = top - Math.max( dist - w * 0.5, 0 ) * 0.68 + block;
+				if ( h <= H[ k ] ) continue;
+				H[ k ] = h;
+				S[ k ] = 255;
+
+			}
+
+		}
+
+	}
+
 	_seabed( H, R0 ) {
 
 		const res = RES, o = this.origin, n = this.noise, n2 = this.noise2, n3 = this.noise3;
@@ -718,7 +821,7 @@ export class TerrainData {
 
 				// exclusions (with ragged edges): reef core, the sandy swim / boat channel along the pier
 				const rag = n2.noise( x / 9, z / 9 ) * 5 + n3.noise( x / 3.1, z / 3.1 ) * 1.5;
-				const reef = 1 - smoothstep( rr * 0.6, rr * 0.8, Math.hypot( x - rc.x, z - rc.z ) + rag * 2 );
+				const reef = ! this.site.reef ? 0 : 1 - smoothstep( rr * 0.6, rr * 0.8, Math.hypot( x - rc.x, z - rc.z ) + rag * 2 );
 				const channel = ( 1 - smoothstep( 9, 13, Math.abs( x - px - 4 ) + rag ) ) * smoothstep( - 70, - 55, z ) * ( 1 - smoothstep( 45, 60, z + rag * 2 ) );
 				const keep = ( 1 - reef ) * ( 1 - channel );
 				if ( keep <= 0 ) continue;
@@ -730,7 +833,7 @@ export class TerrainData {
 				const win = smoothstep( 1.7, 2.8, dj ) * ( 1 - smoothstep( 8.5, 12.5, dj ) ) * smoothstep( 1.2, 1.6, depth );
 				const f = n.fbm( wx / 85, wz / 85, 3 ) + n2.noise( x / 17, z / 17 ) * 0.22 + n3.noise( x / 6, z / 6 ) * 0.08
 					+ 0.12 * ( 1 - Math.abs( depth - 5.5 ) / 4 ) - 0.2 * r0;
-				let g = smoothstep( 0.1, 0.3, f ) * win * keep;
+				let g = smoothstep( 0.1, 0.3, f ) * win * keep * this.site.seagrass;
 				if ( g > 0 ) {
 
 					// blowouts: sand holes scoured inside the meadows
@@ -742,7 +845,7 @@ export class TerrainData {
 				}
 
 				// rubble heads: sparse knobbly patches, more of them toward the rocky coasts
-				const rw = smoothstep( 1.8, 3.0, depth ) * ( 1 - smoothstep( 11, 14, depth ) ) * keep;
+				const rw = smoothstep( 1.8, 3.0, depth ) * ( 1 - smoothstep( 11, 14, depth ) ) * keep * this.site.rubble;
 				if ( rw > 0 ) {
 
 					const b = n3.noise( x / 13 + 9.1, z / 13 - 2.2 ) + n.noise( x / 4.3, z / 4.3 ) * 0.3 + r0 * 0.35;
@@ -767,7 +870,7 @@ export class TerrainData {
 	_masks( H, D, R0, BZ, CV ) {
 
 		const res = RES, o = this.origin, n2 = this.noise2, n3 = this.noise3;
-		const rock = this.rock, sand = this.sand, gully = this.gully;
+		const rock = this.rock, sand = this.sand, gully = this.gully, struct = this.struct;
 		for ( let j = 1; j < res - 1; j ++ ) {
 
 			const z = o + j + 0.5;
@@ -812,6 +915,7 @@ export class TerrainData {
 					rk = Math.max( rk, smoothstep( 0.55, 0.9, slope ) * smoothstep( - 0.12, - 0.3, lap ) * ( 1 - bz ) * 0.8 );
 
 				}
+				if ( struct && struct[ k ] ) rk = Math.max( rk, struct[ k ] / 255 );
 				rock[ k ] = clamp( rk * ( 1 - this.scarp[ k ] / 255 ), 0, 1 );
 
 				// loose sand: the bay beach and dunes, small coves, the seabed

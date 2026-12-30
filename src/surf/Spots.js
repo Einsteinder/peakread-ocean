@@ -1,0 +1,198 @@
+// The surf spots. Each one is inspired by a real break (videos and public descriptions, not a depth
+// survey): its own coast, seabed, sand banks, swell, water, light and plants. The terrain is built
+// once at start-up, so another spot means loading the page again with ?spot=<id>.
+//
+// Directions: the surfer faces the beach (-z); +x is their right. A right-hander peels toward +x.
+
+export const SPOT_X = - 20; // where the surfer starts, along the beach
+
+const DEFAULTS = {
+	terrain: {},
+	village: true, pier: false,
+	palms: 1, trees: 1, // share of the plants kept
+	sand: [ 1, 1, 1 ], rock: [ 1, 1, 1 ], // tint
+	absorption: [ 0.42, 0.075, 0.035 ], scattering: [ 0.012, 0.018, 0.024 ], turbidity: 0.16,
+	time: 17.7, azimuth: 60, haze: 1.5, clouds: 0.45, warmth: 0.045,
+	lip: false, // draw the sheet of water thrown clear of the face
+	wave: {},
+};
+
+const WAVE = {
+	amplitude: 1.05, period: 10.5, variation: 0.35,
+	peakX: - 24, // the top of the bank; the surfer waits on the shoulder beside it, on the side that peels
+	bankLength: 110, bankMeander: 0.1, bankRight: 0.5, bankHeight: 0.36, bankDepth: 0.62,
+	hollow: 0.55, faceWidth: 1, tilt: 0,
+};
+
+export const SPOTS = [
+	{
+		id: 'manasquan', name: '马纳斯宽', en: 'Manasquan', region: '美国 新泽西', level: '中级', shape: '右跑 · 堤坝浪',
+		note: '石堤旁堆起的沙洲，浪从堤边起，一路往右跑，陡而快',
+		terrain: {
+			straight: true, massif: 0, inland: 0.1, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 30, 1.4 ], [ 70, 3.4 ], [ 120, 6.8 ], [ 260, 14 ], [ 700, 40 ] ],
+			structures: [ { pts: [ [ - 66, - 88 ], [ - 64, 26 ] ], w: 4.5, top: 1.3 } ],
+		},
+		palms: 0, trees: 0.04, sand: [ 0.93, 0.9, 0.87 ],
+		absorption: [ 0.62, 0.27, 0.3 ], scattering: [ 0.014, 0.022, 0.017 ], turbidity: 0.2,
+		time: 7.2, azimuth: - 62, haze: 1.8, warmth: 0.01,
+		wave: { amplitude: 1.1, period: 9.5, peakX: - 50, bankLength: 108, bankMeander: 0.03, bankRight: 0.85, bankHeight: 0.44, bankDepth: 0.68, hollow: 0.75, faceWidth: 0.95, tilt: 0.003 },
+	},
+	{
+		id: 'pipeline', name: '管道', en: 'Pipeline', region: '美国 夏威夷', level: '高手', shape: '左跑 · 礁石管浪',
+		note: '涌浪从深水直接撞上浅礁，又高又空，往左开管',
+		terrain: {
+			straight: true, massif: 0.62, reef: false, shelf: 84, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 30, 1.4 ], [ 66, 2.3 ], [ 100, 5.6 ], [ 140, 10 ], [ 260, 20 ], [ 700, 52 ] ],
+		},
+		sand: [ 1.02, 0.97, 0.88 ],
+		absorption: [ 0.42, 0.058, 0.024 ], scattering: [ 0.006, 0.018, 0.028 ], turbidity: 0.09,
+		time: 15.6, azimuth: 40, haze: 0.8, warmth: 0.01, lip: true,
+		wave: { amplitude: 1.5, period: 12.5, peakX: 10, bankLength: 122, bankMeander: 0.03, bankRight: 0.14, bankHeight: 0.44, bankDepth: 0.64, hollow: 0.95, faceWidth: 0.88, tilt: - 0.002 },
+	},
+	{
+		id: 'jaco', name: '哈科', en: 'Jacó', region: '哥斯达黎加', level: '入门', shape: '左右跑 · 沙底',
+		note: '深色沙滩上好几个小浪峰，浪软，左右都能冲',
+		terrain: {
+			massif: 0.6, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 70, 2.9 ], [ 140, 6 ], [ 260, 12 ], [ 700, 40 ] ],
+		},
+		sand: [ 0.2, 0.18, 0.165 ],
+		absorption: [ 0.46, 0.2, 0.27 ], scattering: [ 0.028, 0.034, 0.024 ], turbidity: 0.3,
+		time: 17.4, warmth: 0.05,
+		wave: { amplitude: 0.85, period: 9.5, peakX: - 35, bankLength: 112, bankMeander: 0.16, bankHeight: 0.34, bankDepth: 0.56, hollow: 0.3, faceWidth: 1.15 },
+	},
+	{
+		id: 'shidashita', name: '志田下', en: 'Shidashita', region: '日本 千叶', level: '中级', shape: '左右跑 · 沙底',
+		note: '东京奥运冲浪场地，黑沙、防波堤，浪峰多、起得快',
+		terrain: {
+			straight: true, massif: 0.14, inland: 0.25, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 70, 3.3 ], [ 130, 7 ], [ 260, 13 ], [ 700, 38 ] ],
+			structures: [
+				{ pts: [ [ - 150, - 92 ], [ - 147, 34 ], [ - 112, 62 ] ], w: 6, top: 1.8 },
+				{ pts: [ [ 176, - 92 ], [ 174, 52 ] ], w: 6, top: 1.7 },
+			],
+		},
+		village: false, palms: 0, trees: 0.45, sand: [ 0.2, 0.185, 0.175 ],
+		absorption: [ 0.42, 0.17, 0.29 ], scattering: [ 0.034, 0.044, 0.026 ], turbidity: 0.3,
+		time: 9.2, azimuth: - 40, haze: 0.8, warmth: 0,
+		wave: { amplitude: 1.12, period: 9.5, peakX: - 37, bankLength: 112, bankMeander: 0.14, bankHeight: 0.38, bankDepth: 0.62, hollow: 0.65 },
+	},
+	{
+		id: 'houhai', name: '后海', en: 'Houhai', region: '中国 三亚', level: '新手', shape: '左右跑 · 沙底',
+		note: '山包住的浅湾，细白沙，浪小而缓，适合长板和学起乘',
+		terrain: {
+			massif: 0.42, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 80, 2.8 ], [ 160, 6 ], [ 260, 10 ], [ 700, 34 ] ],
+		},
+		palms: 0.6, sand: [ 1.08, 1.05, 1.0 ],
+		absorption: [ 0.42, 0.07, 0.065 ], scattering: [ 0.018, 0.038, 0.034 ], turbidity: 0.17,
+		time: 16.2, azimuth: 40, haze: 1, warmth: 0.02,
+		wave: { amplitude: 0.68, period: 8.5, peakX: - 38, variation: 0.25, bankLength: 125, bankMeander: 0.1, bankHeight: 0.32, bankDepth: 0.55, hollow: 0.1, faceWidth: 1.3 },
+	},
+	{
+		id: 'malibu', name: '马里布', en: 'Malibu', region: '美国 洛杉矶', level: '入门', shape: '右跑 · 长点浪',
+		note: '码头旁的鹅卵石岬角，一道浪往右慢慢跑很长',
+		terrain: {
+			straight: true, massif: 0.55, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 70, 3.1 ], [ 140, 6.5 ], [ 260, 13 ], [ 700, 42 ] ],
+		},
+		pier: true, palms: 0.05, trees: 0.1, sand: [ 0.68, 0.62, 0.54 ],
+		absorption: [ 0.55, 0.22, 0.19 ], scattering: [ 0.016, 0.024, 0.026 ], turbidity: 0.18,
+		time: 16.4, azimuth: 50, haze: 4, clouds: 0.8, warmth: 0,
+		wave: { amplitude: 0.9, period: 12.5, variation: 0.2, peakX: - 62, bankLength: 165, bankMeander: 0.02, bankRight: 0.9, bankHeight: 0.44, bankDepth: 0.74, hollow: 0.35, faceWidth: 1.1, tilt: 0.005 },
+	},
+	{
+		id: 'blacks', name: '黑沙滩峡谷', en: "Black's Beach", region: '美国 圣地亚哥', level: '高手', shape: '左右跑 · 大三角浪',
+		note: '海底峡谷把涌浪聚到一处，高崖下厚重的三角浪',
+		terrain: {
+			straight: true, massif: 0, inland: 0.5, cliffs: 74, reef: false, seagrass: 0, rubble: 0, plugs: false,
+			depths: [ [ 0, 0 ], [ 50, 2.4 ], [ 100, 5.4 ], [ 160, 10.5 ], [ 260, 22 ], [ 700, 60 ] ],
+		},
+		village: false, palms: 0, trees: 0.06, sand: [ 0.55, 0.51, 0.46 ], rock: [ 2.1, 1.65, 1.2 ],
+		absorption: [ 0.55, 0.17, 0.14 ], scattering: [ 0.01, 0.024, 0.024 ], turbidity: 0.16,
+		time: 17.2, azimuth: 55, haze: 2.4, warmth: 0.03,
+		wave: { amplitude: 1.42, period: 13, peakX: - 43, bankLength: 165, bankMeander: 0.05, bankHeight: 0.44, bankDepth: 0.66, hollow: 0.7 },
+	},
+].map( ( s ) => ( { ...DEFAULTS, ...s, wave: { ...WAVE, ...s.wave } } ) );
+
+export const spotById = ( id ) => SPOTS.find( ( s ) => s.id === id );
+
+// ?spot=<id>, else the last one surfed, else the gentlest place to start
+export function currentSpot( search = globalThis.location?.search || '' ) {
+
+	let last = null;
+	try {
+
+		last = localStorage.getItem( 'surf-spot' );
+
+	} catch {}
+	return spotById( new URLSearchParams( search ).get( 'spot' ) ) || spotById( last ) || spotById( 'jaco' );
+
+}
+
+export function rememberSpot( spot ) {
+
+	try {
+
+		localStorage.setItem( 'surf-spot', spot.id );
+
+	} catch {}
+
+}
+
+// phase that puts the top of a bank at wave.peakX (see shoreBank in ocean/ShoreWaves.js)
+export function bankShift( wave, along = wave.peakX ) {
+
+	return - along / wave.bankLength - Math.sin( along * 0.019 + 0.46 ) * wave.bankMeander;
+
+}
+
+// which way the wave peels at a place along the beach: 1 to the surfer's right, -1 to the left
+export function peelSide( spot, along ) {
+
+	const w = spot.wave, g = along / w.bankLength + bankShift( w ) + Math.sin( along * 0.019 + 0.46 ) * w.bankMeander;
+	return g - Math.floor( g ) < w.bankRight ? 1 : - 1;
+
+}
+
+export function applyWave( shore, spot ) {
+
+	const w = spot.wave;
+	for ( const k of [ 'amplitude', 'period', 'variation', 'bankLength', 'bankMeander', 'bankRight', 'bankHeight', 'bankDepth', 'hollow', 'faceWidth', 'tilt' ] ) shore[ k ].value = w[ k ];
+	shore.bankShift.value = bankShift( w );
+	shore.turbidity.value = spot.turbidity;
+
+}
+
+// thin out the plants that do not belong here (the tropical island is planted first)
+const TROPICAL = [ 'palms', 'youngPalms', 'villagePalms', 'bananas', 'monsteras', 'elephantEars', 'heliconias', 'strelitzias' ];
+export function plantsFor( spot, terrain, recs ) {
+
+	const thin = ( list, share ) => {
+
+		if ( ! Array.isArray( list ) || ! list.length ) return list;
+		let k = 0;
+		const kept = list.filter( ( r ) => {
+
+			k = ( k + 0.6180339887 ) % 1;
+			if ( k >= share ) return false;
+			const i = Math.floor( r.x - terrain.origin ), j = Math.floor( r.z - terrain.origin );
+			return ! ( terrain.struct && terrain.struct[ j * terrain.res + i ] > 60 );
+
+		} );
+		// an empty list would leave a plant type without a buffer: bury one out of sight instead
+		return kept.length ? kept : [ { ...list[ 0 ], x: 0, y: - 200, z: - 700 } ];
+
+	};
+
+	const out = { ...recs };
+	for ( const key of Object.keys( recs ) ) {
+
+		if ( key === 'villagePalms' && ! spot.village ) out[ key ] = thin( recs[ key ], 0 );
+		else out[ key ] = thin( recs[ key ], TROPICAL.includes( key ) ? spot.palms : spot.trees );
+
+	}
+	return out;
+
+}

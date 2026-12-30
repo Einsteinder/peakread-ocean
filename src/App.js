@@ -1,4 +1,5 @@
 import { SurfMode } from './surf/SurfMode.js';
+import { currentSpot, plantsFor } from './surf/Spots.js';
 import { Vector3, Euler, Color, MathUtils, Mesh } from './engine/index.js';
 import { GPU } from './engine/gpu/GPU.js';
 import { SunShadows } from './engine/render/Shadows.js';
@@ -135,16 +136,18 @@ export class App {
 
 		// ---------------------------------------------------------------- island
 		await progress( 0.06, 'Shaping the island…' );
-		this.terrainData = new TerrainData();
+		// ?island is the original island; otherwise the coast of the chosen surf spot
+		const spot = this.spot = qs.has( 'bench' ) || qs.has( 'island' ) ? null : currentSpot();
+		this.terrainData = new TerrainData( 7, spot ? spot.terrain : {} );
 		this.colliders = new Colliders();
 		// the village flattens building pads into the heightmap: build it before any terrain
 		// data is derived (shore field, GPU textures, meshes)
 		await progress( 0.12, 'Building the village…' );
-		this.village = new Village( { scene, terrain: this.terrainData, colliders: this.colliders } );
+		this.village = new Village( { scene, terrain: this.terrainData, colliders: this.colliders, ...( spot && { visible: spot.village, pier: spot.pier } ) } );
 		if ( ! qs.has( 'noVeg' ) ) {
 
 			await progress( 0.14, 'Planting the island…' );
-			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village } );
+			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village, select: spot && ( ( recs ) => plantsFor( spot, this.terrainData, recs ) ) } );
 			useStaticVelocity( this.vegetation.group );
 
 		}
@@ -344,7 +347,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 		this.game = new Game( this );
 		// the lanterns at Joe's fish stand and Marta's chandlery (lit from dusk like the village lamps);
 		// positions are in each stall's frame (x right, z toward the customer), turned by its yaw
-		for ( const [ s, lx, ly, lz ] of [ [ STAND, - 0.9, 1.85, 0.1 ], [ CHANDLERY, - 0.75, 1.58, - 1.45 ] ] ) {
+		for ( const [ s, lx, ly, lz ] of spot ? [] : [ [ STAND, - 0.9, 1.85, 0.1 ], [ CHANDLERY, - 0.75, 1.58, - 1.45 ] ] ) {
 
 			const c = Math.cos( s.yaw ), sn = Math.sin( s.yaw );
 			const x = s.x + lx * c + lz * sn, z = s.z - lx * sn + lz * c;
@@ -736,7 +739,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			windSpeed: G.windSpeed.value,
 			windDir: G.windDir.value,
 			daylight: 1 - G.night.value,
-			nearPier: Math.abs( p.x - WORLD.pier.x ) < 12 && p.z > WORLD.pier.zStart - 5 && p.z < WORLD.pier.zEnd + 8,
+			nearPier: ( ! this.spot || this.spot.pier ) && Math.abs( p.x - WORLD.pier.x ) < 12 && p.z > WORLD.pier.zStart - 5 && p.z < WORLD.pier.zEnd + 8,
 			boat: {
 				active: this.boatCtl.driven, rpm: this.boatCtl.rpm, throttle: this.boatCtl.throttle, speed: this.boatCtl.velocity.length(),
 				position: this.boat.group.position, listenerInside: this.player.mode === 'boat' && this.player.camMode === 'first',

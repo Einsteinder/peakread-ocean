@@ -61,8 +61,10 @@ const _lanternEuler = new Euler();
 
 export class Village {
 
-	constructor( { scene, terrain, colliders } ) {
+	// visible: false builds the village without leaving a trace of it; pier: false leaves out the pier
+	constructor( { scene, terrain, colliders, visible = true, pier = true } ) {
 
+		if ( ! visible ) colliders = new colliders.constructor();
 		this.scene = scene;
 		this.terrain = terrain;
 		this.colliders = colliders;
@@ -85,13 +87,18 @@ export class Village {
 		this.inst = new InstancedProps( this.B );
 
 		const specs = this._layout( rand );
-		this._flattenPads( specs );
+		if ( visible ) this._flattenPads( specs );
 
 		const ctx = ( B ) => ( { B, terrain, colliders, rand, lights: this.lights, inst: this.inst, checks: this.foundationChecks } );
 
 		// the fish sign at the pier entrance is its own small mesh: it swings in the wind (update())
 		this.signB = new Builder();
-		this.pierInfo = buildPier( { B: this.harbor, terrain, colliders, rand, lights: this.lights, inst: this.inst, signB: this.signB, hang: () => new Builder() } );
+		const spare = pier ? null : new Builder();
+		this.pierInfo = buildPier( {
+			B: spare || this.harbor, terrain, colliders: pier ? colliders : new colliders.constructor(), rand,
+			lights: pier ? this.lights : [], inst: pier ? this.inst : new InstancedProps( spare ), signB: this.signB, hang: () => new Builder(),
+		} );
+		if ( ! pier ) this.pierInfo.hung = [];
 
 		// boardwalk from the foot of the pier steps up to the plaza
 		const foot = this.pierInfo.stepFoot;
@@ -132,6 +139,15 @@ export class Village {
 		this._assemble();
 		this._buildSign();
 		this._buildLanterns();
+		if ( ! pier && this.sign ) this.sign.visible = false;
+		if ( ! visible ) {
+
+			this.lights = [];
+			this.footprints = [];
+			this.group.visible = false;
+
+		}
+
 		scene.add( this.group );
 
 	}

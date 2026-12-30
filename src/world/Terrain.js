@@ -63,10 +63,13 @@ export class Terrain {
 				viewPos: [ 'vec3f', this.uViewPos.value ],
 				wetDarken: [ 'f32', 0.58 ],
 				gustOffset: [ 'vec2f', this.gustOffset ],
+				sandTint: [ 'vec3f', new Vector3( 1, 1, 1 ) ], // per surf spot: volcanic, pale coral, ...
+				rockTint: [ 'vec3f', new Vector3( 1, 1, 1 ) ],
+				reefOn: [ 'f32', 1 ],
 			},
 			attributes: { nodeData: 'vec4f' },
 		} );
-		this.params = { wetDarken: mat.uniforms.wetDarken };
+		this.params = { wetDarken: mat.uniforms.wetDarken, sandTint: mat.uniforms.sandTint, rockTint: mat.uniforms.rockTint, reefOn: mat.uniforms.reefOn };
 		this.uViewPos = mat.uniforms.viewPos;
 
 		mat.vertex = /* wgsl */`
@@ -223,7 +226,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 		// ---- seabed: sand with ripple fields, seagrass meadows, rubble heads
 		let depth = -h;
 		let reefD = length( xz - rc );
-		let reefW = 1.0 - smoothstep( ${ WORLD.reef.radius * 0.5 }, ${ WORLD.reef.radius * 1.15 }, reefD + ( mcr - 0.5 ) * 30.0 );
+		let reefW = mat.reefOn - mat.reefOn * smoothstep( ${ WORLD.reef.radius * 0.5 }, ${ WORLD.reef.radius * 1.15 }, reefD + ( mcr - 0.5 ) * 30.0 );
 		var under = mix( ${ S( 0.84, 0.78, 0.64 ) }, ${ S( 0.72, 0.7, 0.58 ) }, smoothstep( 1.0, 9.0, depth ) );
 		under = under * ( ( dM.w - 0.5 ) * 0.14 + 1.0 ) * ( ( grain - 0.45 ) * 0.25 + 1.0 );
 		// megaripple fields (~0.75 m) across the swell, troughs collect darker shell hash; not in
@@ -255,6 +258,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 		// damp sand below the berm (wet = 0 under water)
 		let dampMottle = smoothstep( 0.3, 0.7, dM.w + ( dN.y - 0.45 ) * 0.6 + ( macroB - 0.5 ) * 0.4 );
 		let wetK = smoothstep( 1.7, 0.5, h + dM.w * 0.3 ) * sandW * mix( 0.22, 0.5, dampMottle );
+		under = under * mat.sandTint;
 		let wetAlbedo = terrainSaturation( under * mat.wetDarken, 1.15 ) * vec3f( 0.97, 0.98, 1.0 );
 		albedoOut = mix( under, wetAlbedo, wetK );
 		outRough = 0.75;
@@ -389,7 +393,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 		var under = sand;
 		if ( underW > 0.0 ) {
 			let reefD = length( xz - rc );
-			let reefW = 1.0 - smoothstep( ${ WORLD.reef.radius * 0.5 }, ${ WORLD.reef.radius * 1.15 }, reefD + ( mcr - 0.5 ) * 30.0 );
+			let reefW = mat.reefOn - mat.reefOn * smoothstep( ${ WORLD.reef.radius * 0.5 }, ${ WORLD.reef.radius * 1.15 }, reefD + ( mcr - 0.5 ) * 30.0 );
 			under = mix( ${ S( 0.84, 0.78, 0.64 ) }, ${ S( 0.72, 0.7, 0.58 ) }, smoothstep( 1.0, 9.0, depth ) );
 			under = under * ( ( dM.w - 0.5 ) * 0.14 + 1.0 ) * ( ( grain - 0.45 ) * 0.25 + 1.0 );
 			// megaripple fields (~0.75 m) across the swell, troughs collect darker shell hash; not in
@@ -418,7 +422,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 			// reef flat: coral rubble and pink crusts toward the reef
 			under = mix( under, mix( ${ S( 0.56, 0.50, 0.44 ) }, ${ S( 0.60, 0.43, 0.46 ) }, smoothstep( 0.45, 0.7, dM.x ) ), reefW * 0.7 * smoothstep( 0.4, 0.6, dN.x ) );
 		}
-		sand = mix( sand, under, underW );
+		sand = mix( sand, under, underW ) * mat.sandTint;
 
 		// ---- ground: tall-grass meadow (tone shared with the grass field), forest floor and, from
 		// afar, the forest canopy; laterite scars
@@ -507,7 +511,7 @@ const TERRAIN_SURFACE = /* wgsl */`
 		terMeadowW = meadowW;
 		var albedo = mix( ground, dirt, pathW );
 		albedo = mix( albedo, sand, max( sandW, underW * notRock ) );
-		albedo = mix( albedo, rockAlbedo, rockW );
+		albedo = mix( albedo, rockAlbedo * mat.rockTint, rockW );
 
 		// ---- eroded beach scarp (splat alpha on land): storm-cut face of the foredune. Layered
 		// sandy soil (laminae of paler and darker sand, darker humus-stained patches), live roots

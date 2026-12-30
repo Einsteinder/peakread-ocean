@@ -2,8 +2,10 @@
 import { Vector3 } from '../engine/index.js';
 import { Rider, PADDLE_IN } from './Rider.js';
 import { Lineup } from './Lineup.js';
+import { SPOT_X, applyWave, currentSpot, peelSide, rememberSpot } from './Spots.js';
+import { SpotMenu } from './SpotMenu.js';
+import { G } from '../engine/render/Frame.js';
 
-const SPOT_X = - 20;
 const SAMPLES = 40; // water heights read along the wave's travel line
 const MAX_DEPTH = 14; // the shore waves fade into open-ocean chop beyond this depth
 
@@ -14,20 +16,24 @@ export class SurfMode extends Rider {
 		super( app, 'surf', SAMPLES, 1 );
 		this.input = app.input;
 		this.camera = app.camera;
-		app.shore.amplitude.value = Number( app.qs.get( 'wave' ) ) || 1.05;
-		app.shore.variation.value = 0.35; // every wave of a set is worth riding
-		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || 17.7; // golden hour
-		app.settings.sunAzimuth = 60; // the sun goes down over the open sea, not behind the headland: waves are lit from behind
+		const spot = this.spot = app.spot || currentSpot();
+		rememberSpot( spot );
+		applyWave( app.shore, spot );
+		if ( Number( app.qs.get( 'wave' ) ) ) app.shore.amplitude.value = Number( app.qs.get( 'wave' ) );
+		app.settings.timeOfDay = Number( app.qs.get( 'time' ) ) || spot.time;
+		app.settings.sunAzimuth = spot.azimuth; // the low sun stands over the open sea: waves are lit from behind
+		this.dress( spot );
 		app.updateSun();
-		app.post.params.warmth.value = 0.045;
+		app.post.params.warmth.value = spot.warmth;
 		app.post.params.bloom.value = 0.07;
-		if ( app.haze ) app.haze.density.value = 1.5; // salt haze hanging in the evening light
-		app.shore.period.value = 10.5;
-		// these waves crumble from the crest: no sheet of water thrown clear of the face
-		app.breakers.mesh.visible = false;
+		if ( app.haze ) app.haze.density.value = spot.haze; // salt haze hanging in the light
+		// most of these waves crumble from the crest: no sheet of water thrown clear of the face
+		app.breakers.mesh.visible = spot.lip;
 
+		// wait just outside the place where the bigger waves break
+		const outside = 3.46 * Math.pow( app.shore.amplitude.value, 0.8 );
 		let z = - 45;
-		while ( z < 80 && this.terrain.heightAt( SPOT_X, z ) > - 3.6 ) z += 0.5;
+		while ( z < 140 && this.terrain.heightAt( SPOT_X, z ) > - outside ) z += 0.5;
 		this.lineupZ = z;
 		this.pos.set( SPOT_X, 0, z );
 		this.sprint = 0;
@@ -62,11 +68,30 @@ export class SurfMode extends Rider {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
 			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
-			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>V</kbd>第一视角</span><span><kbd>R</kbd>回浪点</span><span><kbd>Q</kbd>下板</span>';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>用屏幕下方的按钮划水和起乘</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>V</kbd>第一视角</span><span><kbd>R</kbd>回浪点</span><span><kbd>Q</kbd>下板</span><span><kbd>N</kbd>换浪点</span>';
 
 		}
+		this.menu = new SpotMenu( spot );
+		if ( card ) card.querySelector( '.tw-start-cta' ).before( this.menu.strip( () => {} ) );
 		this.lineup = new Lineup( app, this );
 		window.__surf = this;
+
+	}
+
+	// water, sand and rock of the spot, and the island furniture that does not belong there
+	dress( spot ) {
+
+		const { app } = this, game = app.game;
+		G.waterAbsorption.value.set( ...spot.absorption );
+		G.waterScattering.value.set( ...spot.scattering );
+		if ( app.clouds ) app.clouds.coverage.value = spot.clouds;
+		const ground = app.terrain.params;
+		ground.sandTint.value.set( ...spot.sand );
+		ground.rockTint.value.set( ...spot.rock );
+		ground.reefOn.value = 0;
+		const hide = [ app.reef.group, game.stand.group, game.stand.vendor.group, game.chandlery.group, game.chandlery.vendor.group, game.display.mesh ];
+		if ( ! spot.pier ) hide.push( app.boat.group );
+		for ( const o of hide ) if ( o ) o.visible = false;
 
 	}
 
@@ -164,6 +189,7 @@ export class SurfMode extends Rider {
 		button( '下板', 'KeyQ', 'right:12px', 168, 96 );
 		button( '视角', 'KeyV', 'right:12px', 240, 96 );
 		button( '回浪点', 'KeyR', 'left:12px', 168, 96 );
+		button( '换浪点', 'KeyN', 'left:12px', 240, 96 );
 		document.body.appendChild( pad );
 		this.touch = true;
 		this.hud.style.bottom = 'calc(322px + env(safe-area-inset-bottom))';
@@ -194,6 +220,7 @@ export class SurfMode extends Rider {
 		const behind = crests.filter( ( c ) => c.s > - 0.3 )[ 0 ];
 		const axis = ( neg, pos ) => ( inp.down( pos ) ? 1 : 0 ) - ( inp.down( neg ) ? 1 : 0 );
 		this.steerCamera( dt );
+		if ( inp.hit( 'KeyN' ) ) this.menu.show();
 		if ( inp.hit( 'KeyV' ) ) {
 
 			this.fpv = ! this.fpv;
@@ -279,7 +306,7 @@ export class SurfMode extends Rider {
 			if ( before < PADDLE_IN && this.rideTime >= PADDLE_IN ) {
 
 				// screen left or right of the side that is still open
-				const right = ( this.openSide() || this.dir ) * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 ) < 0;
+				const right = this.dir * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 ) < 0;
 				this.say( `起乘!${ right ? '右' : '左' }边浪没溃,按住 ${ this.touch ? right ? '▶' : '◀' : right ? 'D' : 'A' } 跑` );
 
 			}
@@ -337,7 +364,7 @@ export class SurfMode extends Rider {
 	// onto the wave behind, toward the side the board is already angled to
 	catchWave( crest, side, text ) {
 
-		this.takeOff( crest.s, side || this.openSide() || 1 );
+		this.takeOff( crest.s, side || peelSide( this.spot, this.pos.x ) );
 		if ( this.fpv ) this.yaw = this.pitch = 0;
 		this.say( text, PADDLE_IN );
 		this.lineup.playerTookOff();

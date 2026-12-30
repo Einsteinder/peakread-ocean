@@ -79,14 +79,21 @@ export class Engine {
 
 	start( update ) {
 
+		// a graphics card that cannot keep up would queue frames for seconds: the picture and the water
+		// heights read back from it would trail far behind. Wait for it instead
+		let queued = 0;
+		const done = () => { queued --; };
 		const loop = ( t ) => {
 
+			this._raf = requestAnimationFrame( loop );
+			if ( queued > 2 ) return;
 			this.clock.update( t );
 			let dt = this.clock.getDelta();
 			if ( dt > 0.1 ) dt = 0.1;
 			this.frame ++;
 			update( dt, this.clock.getElapsed() );
-			this._raf = requestAnimationFrame( loop );
+			queued ++;
+			GPU.queue.onSubmittedWorkDone().then( done, done );
 
 		};
 
