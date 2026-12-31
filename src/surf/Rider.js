@@ -45,8 +45,9 @@ export class Rider {
 		this.terrain = app.terrainData;
 		this.query = app.query;
 		this.samples = samples;
-		this.slot = this.query.allocate( name, samples + 3 + extra );
-		this.beside = this.slot + samples + 1 + extra; // two points along the crest, one each way
+		this.slot = this.query.allocate( name, samples + 2 + extra );
+		this.front = this.slot + samples + 1 + extra; // a point out to sea: whitewater on its way
+		this.lookout = 8; // how far out that one is, m
 		this.pos = new Vector3();
 		this.state = 'paddle';
 		this.vx = 0; // velocity on the water
@@ -66,6 +67,10 @@ export class Rider {
 		this.lost = 0;
 		this.wipeTime = 0;
 		this.down = 0; // how deep the surfer is held under, m
+		this.grit = 0.75; // seconds they stay up in whitewater
+		this.incoming = 0; // seconds until the whitewater seen further out has arrived
+		this.rest = 0; // seconds before they can dive again
+		this.agile = 5; // how fast they swing the board round, 1/s
 		this.churn = 0; // seconds spent in whitewater
 		this.calm = 0; // seconds before whitewater can knock them over again
 		this.phase = 0;
@@ -165,6 +170,14 @@ export class Rider {
 
 	}
 
+	// arms straight to sink the nose, then holding the rails with the chest on the deck
+	poseDuck() {
+
+		const t = this.duckT, press = smooth( Math.min( 1, t / 0.22 ) ) * ( 1 - 0.55 * smooth( Math.max( 0, Math.min( 1, ( t - 0.35 ) / 0.35 ) ) ) );
+		return mixBones( this.poseProne(), this.posePress(), press * ( this.duckUp ? 1 - smooth( Math.min( 1, ( t - this.duckUp ) / 0.5 ) ) : 1 ) );
+
+	}
+
 	// hands flat on the deck beside the ribs, chest pushed up
 	posePress() {
 
@@ -247,7 +260,7 @@ export class Rider {
 	throwSpray( dt ) {
 
 		const spray = this.app.spray;
-		if ( ! spray || this.state === 'wipe' ) return;
+		if ( ! spray || this.state === 'wipe' || this.state === 'duck' ) return;
 		const p = this.pos, h = this.heading, fx = Math.sin( h ), fz = Math.cos( h );
 		const ride = this.state === 'ride' && this.rise > 1.5;
 		const hard = ( this.state === 'ride' || this.state === 'pop' ) && this.riseT < PADDLE_IN;
@@ -324,7 +337,7 @@ export class Rider {
 
 		const p = this.pos;
 		for ( let i = 0; i < this.samples; i ++ ) this.query.setPoint( this.slot + i, p.x + this.sea.x * ( FROM + i * STEP ), p.z + this.sea.z * ( FROM + i * STEP ) );
-		for ( const i of [ 0, 1 ] ) this.query.setPoint( this.beside + i, p.x + this.sea.z * ( i ? - 9 : 9 ), p.z - this.sea.x * ( i ? - 9 : 9 ), true );
+		this.query.setPoint( this.front, p.x + this.sea.x * this.lookout, p.z + this.sea.z * this.lookout, true );
 
 	}
 
@@ -336,6 +349,63 @@ export class Rider {
 
 	}
 
+	// whitewater rolling in: seen further out, it is remembered until it has had time to arrive
+	watchFoam( dt, depth ) {
+
+		const q = this.query, w = q.cpuValid ? q.cpu[ this.front * 4 + 1 ] : 0;
+		if ( w > 0.35 ) this.incoming = this.lookout / Math.sqrt( 9.81 * Math.max( 0.5, depth ) ) + 0.35;
+		else this.incoming = Math.max( 0, this.incoming - dt );
+		return this.incoming > 0;
+
+	}
+
+	// Duck dive: sink the nose, let the whitewater roll over, come up behind it
+	duck() {
+
+		const h = this.heading, moving = Math.hypot( this.vx, this.vz ) > 0.3;
+		this.state = 'duck';
+		this.duckT = 0;
+		this.duckUp = 0; // when they started to rise
+		this.duckPitch = 0;
+		this.through = false; // whitewater has passed over them
+		this.duckAz = moving && Math.cos( h - this.a0 ) > 0 ? h : this.a0; // always out to sea
+		this.splash( 0.2 );
+
+	}
+
+	// hold: stay down. 'under' while it lasts, then 'up', or 'hit' when the whitewater caught them
+	duckStep( dt, water, depth, hold ) {
+
+		const p = this.pos;
+		this.duckT += dt;
+		this.watchFoam( dt, depth );
+		const t = this.duckT, foam = this.whitewater() > 0.35;
+		// nobody comes up into whitewater while there is breath left
+		if ( ! this.duckUp && t > 0.75 && ( t > 3 || ! hold && ! foam && ! this.incoming ) ) this.duckUp = t;
+		const under = this.duckUp ? 1 - smooth( Math.min( 1, ( t - this.duckUp ) / 0.55 ) ) : smooth( Math.min( 1, t / 0.45 ) );
+		const down = under * Math.max( 0.3, Math.min( 1.15, depth - 0.5 ) );
+		if ( dt > 0 ) this.duckPitch += ( Math.max( - 0.45, Math.min( 0.6, ( down - this.down ) / dt * 0.22 ) ) - this.duckPitch ) * Math.min( 1, dt * 14 );
+		this.down = down;
+		const speed = 1.3 + 0.9 * ( 1 - under );
+		this.vx += ( Math.sin( this.duckAz ) * speed - this.vx ) * Math.min( 1, dt * 3 );
+		this.vz += ( Math.cos( this.duckAz ) * speed - this.vz ) * Math.min( 1, dt * 3 );
+		p.x += this.vx * dt;
+		p.z += this.vz * dt;
+		// down there the wave lifts them much less than what floats on it
+		if ( Number.isFinite( water ) ) p.y += ( water - p.y ) * Math.min( 1, dt * ( 18 - 13 * under ) );
+		if ( foam && down > 0.45 ) this.through = true;
+		if ( down < 0.45 && ! this.through && this.knocked( dt, depth ) ) return 'hit';
+		if ( ! this.duckUp || t < this.duckUp + 0.55 ) return 'under';
+		this.state = 'paddle';
+		this.down = this.duckPitch = 0;
+		this.lastWater = undefined;
+		this.rest = 0.5;
+		if ( this.through ) this.calm = 1.2; // what is left behind the wave is only foam
+		this.splash( 0.3 );
+		return 'up';
+
+	}
+
 	// does the whitewater take them now? Lying or sitting it hits at once; standing there is a
 	// moment to run for the open face
 	knocked( dt, depth ) {
@@ -343,16 +413,7 @@ export class Rider {
 		this.calm = Math.max( 0, this.calm - dt );
 		const inside = depth > 0.9 && ! this.calm && ! ( this.state === 'ride' && this.riseT < UP ) && this.whitewater() > 0.35;
 		this.churn = inside ? this.churn + dt : Math.max( 0, this.churn - dt * 1.5 );
-		return this.churn > ( this.state === 'ride' ? 0.75 : 0.08 );
-
-	}
-
-	// which way along the crest the wave has broken less (1 or -1), 0 when both are alike
-	openSide() {
-
-		const q = this.query, b = ( i ) => q.cpu[ ( this.beside + i ) * 4 + 2 ];
-		const d = q.cpuValid ? b( 1 ) - b( 0 ) : 0;
-		return Math.abs( d ) > 0.03 ? Math.sign( d ) : 0;
+		return this.churn > ( this.state === 'ride' ? this.grit : 0.08 );
 
 	}
 
@@ -394,7 +455,7 @@ export class Rider {
 		if ( before < 2 && t >= 2 ) this.splash( 0.35 );
 		if ( t < WIPE ) return false;
 		this.state = 'paddle';
-		this.vx = this.vz = this.down = 0;
+		this.vx = this.vz = this.down = this.incoming = 0;
 		this.calm = 2;
 		return true;
 
@@ -449,6 +510,19 @@ export class Rider {
 
 	}
 
+	// off the back of the wave: still standing, slowing down, then lying on the board again
+	kickOut() {
+
+		const { sea, along } = this;
+		this.vx = this.vx * 0.4 + sea.z * along;
+		this.vz = this.vz * 0.4 - sea.x * along;
+		this.along = 0;
+		this.state = 'pop';
+		this.riseT = SINK - 0.4;
+		this.popAz = this.heading;
+
+	}
+
 	// steer: -1..1, positive turns left. true when lying on the board again
 	popStep( dt, steer ) {
 
@@ -474,6 +548,7 @@ export class Rider {
 		this.gap = this.face = gap; // eased onto the face while paddling in
 		this.phase = 0.4;
 		this.dir = dir;
+		this.glide = Math.max( 0, - this.vx * this.sea.x - this.vz * this.sea.z ); // speed toward the beach
 		this.along = this.vx * this.sea.z - this.vz * this.sea.x;
 		this.rideTime = 0;
 		this.lost = 0;
@@ -497,11 +572,15 @@ export class Rider {
 		else this.face += ( Math.max( 1.5, Math.min( 2.4, this.face ) ) - this.face ) * Math.min( 1, dt * 2.5 );
 		// straight in until the feet are down, then along the wave
 		this.along += ( ( up ? this.dir * ( side ? 6.5 : 3.5 ) : 0 ) - this.along ) * Math.min( 1, dt * 3 );
+		// the wave picks the board up over a moment: until it is as fast, the crest gains on it
+		this.glide += ( c - this.glide ) * Math.min( 1, dt * 3.5 );
+		this.gap -= ( c - this.glide ) * dt;
+		if ( ! up ) this.face = Math.min( this.face, Math.max( 1.3, this.gap ) );
 		// shoreward with the wave (closing on the wanted spot on its face) and along the crest
 		const fix = ( this.gap - this.face ) * Math.min( 1, dt * 8 );
 		this.gap -= fix;
-		this.vx = - sx * c;
-		this.vz = - sz * c;
+		this.vx = - sx * this.glide;
+		this.vz = - sz * this.glide;
 		p.x += this.vx * dt + sx * fix + sz * this.along * dt;
 		p.z += this.vz * dt + sz * fix - sx * this.along * dt;
 
@@ -537,31 +616,31 @@ export class Rider {
 		if ( this.state === 'wipe' ) return this.placeWipe( dt );
 		this.board.position.set( 0, 0, 0 );
 		this.board.rotation.set( 0, 0, 0 );
-		const p = this.pos, ride = this.state === 'ride', pop = this.state === 'pop';
+		const p = this.pos, ride = this.state === 'ride', pop = this.state === 'pop', duck = this.state === 'duck';
 		const lag = ride ? Math.hypot( this.vx, this.vz ) * 0.07 : 0;
 		const rises = line.length > 1 ? Math.max( - 0.7, Math.min( 0.7, ( profile( line, lag + 0.7 ) - profile( line, lag - 0.7 ) ) / 1.4 ) ) : 0;
 		this.slope = ( this.slope || 0 ) + ( rises - ( this.slope || 0 ) ) * Math.min( 1, dt * 10 );
 		// turn the board smoothly; idle surfers swing back to face the beach
-		const target = ride ? this.a0 + Math.atan2( this.along, - 3.5 ) : this.fpv ? this.a0 + this.yaw : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : this.a0 + Math.PI;
+		const target = ride ? this.a0 + Math.atan2( this.along, - 3.5 ) : this.fpv ? this.a0 + this.yaw : duck ? this.duckAz : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : this.a0 + Math.PI;
 		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
-		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : 5 ) );
+		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : this.agile ) );
 		const heading = this.heading;
 		if ( ride ) this.riseT += dt;
 		this.rise = ride || pop && this.riseT < SINK ? riseAt( this.riseT ) : pop ? 3 * ( 1 - smooth( Math.min( 1, ( this.riseT - SINK ) / DOWN ) ) ) : 0;
 		this.float = ( this.float ?? 0.04 ) + ( ( ride && this.rise > 1 ? - 0.01 : this.fpv ? 0.1 : 0.04 ) - ( this.float ?? 0.04 ) ) * Math.min( 1, dt * 6 );
-		this.root.position.set( p.x, p.y + this.float, p.z );
+		this.root.position.set( p.x, p.y + this.float - ( duck ? this.down : 0 ), p.z );
 		// bank the board into a carve: how hard the line or the height on the face is changing
 		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : pop && this.rise > 2 ? Math.max( - 1, Math.min( 1, turn * 3 ) ) : 0;
 		this.turn += ( carve - this.turn ) * Math.min( 1, dt * 5 );
 		// the board lies on the face: nose up or down it, and one rail higher when running along it
 		const d = heading - this.a0;
-		this.root.rotation.set( - Math.atan( this.slope * Math.cos( d ) ), heading, - this.turn * 0.32 - Math.atan( this.slope * Math.sin( d ) ) * 0.7, 'YXZ' );
+		this.root.rotation.set( ( duck ? this.duckPitch : 0 ) - Math.atan( this.slope * Math.cos( d ) ), heading, - this.turn * 0.32 - Math.atan( this.slope * Math.sin( d ) ) * 0.7, 'YXZ' );
 		if ( ! this.model ) return;
 		this.clock += dt;
 		if ( ( ride || pop ) && this.riseT < PADDLE_IN ) this.phase += dt * 10; // strokes to catch it
 		const lying = () => new Vector3( 0, 0.2, - 0.95 );
 		// one kind from the first stroke on: a fade here would hide the push off the deck
-		if ( this.rise === 0 ) this.showBody( dt, ride || pop ? 'ride' : 'prone', this.poseProne(), PRONE, lying );
+		if ( this.rise === 0 ) this.showBody( dt, ride || pop ? 'ride' : 'prone', duck ? this.poseDuck() : this.poseProne(), PRONE, lying );
 		else {
 
 			const r = this.rise, standing = euler( 0, this.dir * Math.PI / 2, 0 );

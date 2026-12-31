@@ -3,9 +3,10 @@
 import { Vector3, Quaternion } from '../engine/index.js';
 import { SPRAY } from '../fx/Spray.js';
 import { Rider, v, surferLook, MALE_HANDS, FEMALE_HANDS } from './Rider.js';
+import { peelSide } from './Spots.js';
 import { Etiquette, YOU, THEM } from './Etiquette.js';
 
-const SAMPLES = 24; // up to 11 m out to sea
+const SAMPLES = 36; // up to 20 m out to sea
 const WAVE_TIME = 7; // s from a wave reaching the lineup until it is settled whose it was
 const NEAR = 45; // the player is part of this lineup within this distance
 
@@ -15,6 +16,7 @@ const SAY = {
 	yours: [ '这道你的,上!', '轮到你了,走走走!', '你来你来!' ],
 	hostile: [ '你抢我的,我也抢你的!', '不等你了!' ],
 	cheer: [ '漂亮!', '好浪!', '呜呼——!' ],
+	small: [ '这道太小,不走了', '没力,你要就拿去', '等下一道' ],
 	missed: [ '怎么不走?可惜了', '下次大胆点!' ],
 };
 const pick = ( list ) => list[ Math.floor( Math.random() * list.length ) ];
@@ -28,16 +30,24 @@ const CAST = [
 
 class Local extends Rider {
 
-	constructor( app, cast, home ) {
+	constructor( app, cast, home, spot ) {
 
 		super( app, 'local-' + cast.name, SAMPLES, 0, cast.board );
 		this.name = cast.name;
-		this.home = home;
+		this.home = home; // where they wait
+		this.spot = spot; // where they take off
 		this.pos.copy( home );
 		this.state = 'sit';
 		this.wave = false; // told to take the next wave
 		this.lastRide = 0;
-		this.chasing = 0;
+		this.chase = null; // the wave they are paddling for: { t, s, lost }
+		this.passed = false; // let the wave now arriving go: too small to ride
+		this.wait = 0; // seconds with the turn and nothing to go for
+		this.creep = 0; // metres moved further in because of it
+		this.flat = 0; // seconds riding with no wave under the board
+		this.agile = 3;
+		this.grit = 1.4; // they have ridden whitewater before
+		this.lookout = 5;
 		this.gesture = null;
 		this.gestureT = 0;
 		this.speechT = 0;
@@ -51,6 +61,47 @@ class Local extends Rider {
 		this.label = document.createElement( 'div' );
 		this.label.textContent = cast.name;
 		this.tag.append( this.bubble, this.label );
+
+	}
+
+	// picks the wave to go for early enough to turn and paddle, and gives up one that got away
+	watch( dt, line, crests ) {
+
+		const c = this.chase;
+		if ( ! this.wave ) {
+
+			this.chase = null;
+			return;
+
+		}
+
+		const best = crests.filter( ( k ) => k.s > - 0.5 && k.s < ( c ? c.s + 1.5 : 13 ) )
+			.sort( ( a, b ) => this.relief( line, b ) - this.relief( line, a ) )[ 0 ];
+		if ( c ) {
+
+			c.t += dt;
+			c.lost = best ? 0 : c.lost + dt;
+			if ( best ) c.s = best.s;
+			const weak = best && best.s < 3.4 && this.relief( line, best ) < this.enough; // never stood up
+			if ( weak ) this.passed = true;
+			if ( weak || c.lost > 0.5 || c.t > 5 || c.s < 0.4 ) this.chase = null;
+
+		} else if ( best && best.s > 6 ) {
+
+			// it is still building out there: start for it early, a set wave shows by now
+			if ( this.relief( line, best ) > this.enough * 0.4 ) {
+
+				this.chase = { t: 0, s: best.s, lost: 0 };
+				this.passed = false;
+
+			} else if ( best.s < 8 && ! this.passed ) {
+
+				this.passed = true;
+				if ( this.speechT < - 6 ) this.say( pick( SAY.small ), null, 2.5 );
+
+			}
+
+		}
 
 	}
 
@@ -80,8 +131,24 @@ class Local extends Rider {
 
 		}
 
-		this.state = 'paddle';
-		this.vx = this.vz = this.along = 0;
+		this.kickOut();
+		this.calm = 1.5; // over the back, clear of the whitewater
+
+	}
+
+	// height of a crest over the water in front of it
+	relief( line, crest ) {
+
+		let low = crest.h;
+		for ( const p of line ) if ( p.s < crest.s && p.s > crest.s - 7 ) low = Math.min( low, p.h );
+		return crest.h - low;
+
+	}
+
+	// worth going for: a real wall of water, by the standard of this beach
+	get enough() {
+
+		return Math.max( 0.35, Math.min( 1.1, this.app.shore.amplitude.value * 0.8 ) );
 
 	}
 
@@ -103,32 +170,56 @@ class Local extends Rider {
 
 			this.rideTime += dt;
 			this.rideStep( dt, line, crests, depth, this.dir, Math.sin( this.rideTime * 1.7 ) );
-			if ( this.rideTime > this.rideFor || depth < 1.1 || ( this.lost > 2 && depth > 5 ) ) this.stopRide();
+			// the wave has run out under them: nobody slides on over flat water
+			const top = line.filter( ( k ) => Math.abs( k.s - this.gap ) < 2.5 ).sort( ( a, b ) => b.h - a.h )[ 0 ];
+			const pushed = ! top || this.relief( line, top ) > this.enough * 0.55 || this.whitewater() > 0.3;
+			this.flat = pushed ? Math.max( 0, this.flat - dt * 2 ) : this.flat + dt;
+			if ( this.rideTime > this.rideFor || depth < 1.1 || this.lost > 1 || this.flat > 0.6 ) this.stopRide();
 			else if ( this.knocked( dt, depth ) ) this.wipeOut();
 			else if ( line.length > 1 ) this.rideHeight( dt, line );
 
 		} else if ( this.state === 'wipe' ) this.wipeStep( dt, Number.isFinite( water ) ? water : p.y );
+		else if ( this.state === 'pop' ) {
+
+			this.popStep( dt, 0 );
+			p.x += this.vx * dt;
+			p.z += this.vz * dt;
+			this.floatOn( dt, water );
+			if ( this.knocked( dt, depth ) ) this.wipeOut();
+
+		} else if ( this.state === 'duck' ) {
+
+			if ( this.duckStep( dt, water, depth, false ) === 'hit' ) this.wipeOut();
+
+		} else if ( this.watchFoam( dt, depth ) && ! this.chase && depth > 1.3 && ! this.calm ) this.duck();
 		else {
 
 			let tx = 0, tz = 0, speed = 0;
-			const back = crests.filter( ( c ) => c.s > - 0.3 )[ 0 ];
-			const dx = this.home.x - p.x, dz = this.home.z - p.z, far = Math.hypot( dx, dz );
-			if ( this.wave && back && back.s < 9 ) this.chasing = 1.2;
-			this.chasing = this.wave ? this.chasing - dt : 0; // keeps paddling through a missed reading
-			if ( this.chasing > 0 ) {
+			// whoever has the turn waits a little further in, where the wave stands up
+			const goal = this.wave ? this.spot : this.home;
+			// nothing stands up here: edge in to where it does
+			this.wait = this.wave && ! this.chase ? this.wait + dt : 0;
+			if ( this.wait > 14 ) this.creep = Math.min( 6, this.creep + dt * 0.5 );
+			const inside = this.wave ? this.creep : 0;
+			const dx = goal.x - this.sea.x * inside - p.x, dz = goal.z - this.sea.z * inside - p.z, far = Math.hypot( dx, dz );
+			this.watch( dt, line, crests );
+			if ( this.chase ) {
 
-				// turn round and paddle for it
+				// swing the board round, then paddle: speed comes only once it points at the beach
+				const aligned = Math.max( 0, - Math.cos( this.heading - this.a0 ) );
 				this.state = 'paddle';
 				tx = - this.sea.x;
 				tz = - this.sea.z;
-				speed = 1.6;
-				if ( back && back.s < 2.3 ) {
+				speed = 3.3 * aligned * aligned;
+				this.phase += dt * 5 * aligned; // hard strokes
+				if ( this.chase.s < 2.8 && aligned > 0.93 && Math.hypot( this.vx, this.vz ) > 2 ) {
 
-					const side = ( player.pos.x - p.x ) * this.sea.z - ( player.pos.z - p.z ) * this.sea.x;
 					this.wave = false;
 					this.lastRide = time;
 					this.rideFor = 7 + Math.random() * 4;
-					this.takeOff( back.s, this.openSide() || ( side > 0 ? - 1 : 1 ) );
+					this.flat = 0;
+					this.takeOff( this.chase.s, peelSide( player.spot, p.x ) );
+					this.chase = null;
 
 				}
 
@@ -251,10 +342,14 @@ export class Lineup {
 			app, query: app.query, terrain: app.terrainData, samples: SAMPLES, pos: this.center, sea,
 			slot: app.query.allocate( 'lineup', SAMPLES ),
 		} );
+		// where the wave can be caught and still runs ahead of the whitewater: [ along, out ] from the player's spot
+		const [ along, out ] = player.spot?.takeOff ?? [ null, 4 ];
 		this.locals = CAST.map( ( c ) => {
 
 			const p = new Vector3( this.center.x + sea.z * c.at + sea.x * c.out, 0, this.center.z - sea.x * c.at + sea.z * c.out );
-			return new Local( app, c, p );
+			const at = along ?? c.at;
+			const spot = new Vector3( this.center.x + sea.z * at + sea.x * out, 0, this.center.z - sea.x * at + sea.z * out );
+			return new Local( app, c, p, spot );
 
 		} );
 		this.live = 0; // s left of the wave now passing the lineup
@@ -290,19 +385,19 @@ export class Lineup {
 	// whose wave the player would be dropping in on; nobody's, away from the lineup
 	get priority() {
 
-		return this.where().dist < NEAR ? this.holder : null;
+		return this.where().dist < NEAR && ! this.holder?.passed ? this.holder : null;
 
 	}
 
 	get playerWaiting() {
 
-		return ( this.player.state === 'paddle' || this.player.state === 'pop' ) && this.where().dist < NEAR;
+		return ( this.player.state === 'paddle' || this.player.state === 'pop' || this.player.state === 'duck' ) && this.where().dist < NEAR;
 
 	}
 
 	giveTurn() {
 
-		for ( const l of this.locals ) l.wave = false;
+		for ( const l of this.locals ) l.wave = l.passed = false;
 		this.wave = { dropIn: false, playerUp: false, went: false };
 		const free = this.locals.filter( ( l ) => l.atHome ).sort( ( a, b ) => a.lastRide - b.lastRide );
 		this.holder = this.rules.turn === THEM ? free[ 0 ] || null : null;
@@ -338,7 +433,7 @@ export class Lineup {
 		if ( old && ! this.last ) return;
 		const wave = old ? this.last.wave : this.wave, holder = old ? this.last.holder : this.holder;
 		wave.playerUp = true;
-		if ( ! holder || wave.dropIn ) return;
+		if ( ! holder || wave.dropIn || holder.passed ) return; // one they let go is free
 		if ( old && holder.state !== 'ride' ) return; // nobody left on it
 		wave.dropIn = true;
 		holder.wave = false;
@@ -424,13 +519,13 @@ export class Lineup {
 	draw() {
 
 		this.app.camera.updateMatrixWorld( true );
-		for ( const l of this.locals ) l.placeTag( this.app.camera, l === this.holder );
+		for ( const l of this.locals ) l.placeTag( this.app.camera, l === this.priority );
 		const show = this.where().dist < NEAR * 1.6;
 		this.panel.style.display = show ? '' : 'none';
 		if ( ! show ) return;
 		const r = this.rules, flash = this.toastT > 0;
-		this.who.textContent = flash ? this.toast : this.holder ? `这道浪:${ this.holder.name }优先` : '这道浪:轮到你';
-		this.who.style.color = flash ? this.toastColor : this.holder ? '#ffd76a' : '#9df0b4';
+		this.who.textContent = flash ? this.toast : this.holder?.passed ? `${ this.holder.name }不走这道 · 你可以上` : this.holder ? `这道浪:${ this.holder.name }优先` : '这道浪:轮到你';
+		this.who.style.color = flash ? this.toastColor : this.priority ? '#ffd76a' : '#9df0b4';
 		this.meter.textContent = `口碑 ${ r.respect > 0 ? '+' : r.respect < 0 ? '−' : '' }${ Math.abs( r.respect ) } ${ r.level } · 让浪 ${ r.yields } · 抢浪 ${ r.dropIns }`;
 
 	}

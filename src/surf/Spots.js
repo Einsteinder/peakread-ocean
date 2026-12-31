@@ -36,6 +36,7 @@ export const SPOTS = [
 		palms: 0, trees: 0.04, sand: [ 0.93, 0.9, 0.87 ],
 		absorption: [ 0.62, 0.27, 0.3 ], scattering: [ 0.014, 0.022, 0.017 ], turbidity: 0.2,
 		time: 7.2, azimuth: - 62, haze: 1.8, warmth: 0.01,
+		takeOff: [ 12, 1 ],
 		wave: { amplitude: 1.1, period: 9.5, peakX: - 50, bankLength: 108, bankMeander: 0.03, bankRight: 0.85, bankHeight: 0.44, bankDepth: 0.68, hollow: 0.75, faceWidth: 0.95, tilt: 0.003 },
 	},
 	{
@@ -48,6 +49,7 @@ export const SPOTS = [
 		sand: [ 1.02, 0.97, 0.88 ],
 		absorption: [ 0.42, 0.058, 0.024 ], scattering: [ 0.006, 0.018, 0.028 ], turbidity: 0.09,
 		time: 15.6, azimuth: 40, haze: 0.8, warmth: 0.01, lip: true,
+		takeOff: [ - 8, - 5 ], // the reef makes it stand up all at once, further in
 		wave: { amplitude: 1.5, period: 12.5, peakX: 10, bankLength: 122, bankMeander: 0.03, bankRight: 0.14, bankHeight: 0.44, bankDepth: 0.64, hollow: 0.95, faceWidth: 0.88, tilt: - 0.002 },
 	},
 	{
@@ -76,6 +78,7 @@ export const SPOTS = [
 		village: false, palms: 0, trees: 0.45, sand: [ 0.2, 0.185, 0.175 ],
 		absorption: [ 0.42, 0.17, 0.29 ], scattering: [ 0.034, 0.044, 0.026 ], turbidity: 0.3,
 		time: 9.2, azimuth: - 40, haze: 0.8, warmth: 0,
+		takeOff: [ 9, 0 ],
 		wave: { amplitude: 1.12, period: 9.5, peakX: - 37, bankLength: 112, bankMeander: 0.14, bankHeight: 0.38, bankDepth: 0.62, hollow: 0.65 },
 	},
 	{
@@ -112,6 +115,7 @@ export const SPOTS = [
 		village: false, palms: 0, trees: 0.06, sand: [ 0.55, 0.51, 0.46 ], rock: [ 2.1, 1.65, 1.2 ],
 		absorption: [ 0.55, 0.17, 0.14 ], scattering: [ 0.01, 0.024, 0.024 ], turbidity: 0.16,
 		time: 17.2, azimuth: 55, haze: 2.4, warmth: 0.03,
+		takeOff: [ 9, 0 ],
 		wave: { amplitude: 1.42, period: 13, peakX: - 43, bankLength: 165, bankMeander: 0.05, bankHeight: 0.44, bankDepth: 0.66, hollow: 0.7 },
 	},
 ].map( ( s ) => ( { ...DEFAULTS, ...s, wave: { ...WAVE, ...s.wave } } ) );

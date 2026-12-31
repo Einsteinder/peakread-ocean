@@ -18,7 +18,7 @@ const CSS = `
 #spot-menu h2 { margin:0; color:#fff; font:600 24px system-ui, sans-serif }
 #spot-menu .close { padding:9px 22px; border:1px solid rgba(255,255,255,.35); border-radius:99px; background:rgba(5,15,25,.6); color:#fff; font:15px system-ui, sans-serif; cursor:pointer }
 @media (max-width:760px), (max-height:520px) {
-	.spots { flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; overscroll-behavior-x:contain; width:100vw; max-width:100vw; box-sizing:border-box; padding:4px 16px 8px; scrollbar-width:none; touch-action:pan-x }
+	.spots { flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; overscroll-behavior-x:contain; width:100vw; max-width:100vw; margin:0 calc(50% - 50vw); box-sizing:border-box; padding:4px 16px 8px; scrollbar-width:none; touch-action:pan-x }
 	.spots::-webkit-scrollbar { display:none }
 	.spots button { width:136px }
 }`;
