@@ -1,5 +1,7 @@
 # PeakRead Ocean
 
+**Play it:** https://einsteinder.github.io/peakread-ocean/
+
 A surfing prototype built on [Tidewater](https://github.com/dgreenheck/tidewater) by Dan Greenheck (MIT). Mouse looks around (wheel zooms, V first person). Paddle with WASD relative to the camera (Shift or right button faster), left click or press Space when the wave reaches you, ride with A/D and W/S, Q to get off. Needs WebGPU on a desktop. `?island` runs the original fishing game; `?wave=0.8` changes the wave height. The wetsuit rider is a retextured Microsoft Rocketbox avatar (MIT). The original Tidewater README follows.
 
 ---
