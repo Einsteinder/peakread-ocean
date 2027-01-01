@@ -13,6 +13,7 @@ const DEFAULTS = {
 	sand: [ 1, 1, 1 ], rock: [ 1, 1, 1 ], // tint
 	absorption: [ 0.42, 0.075, 0.035 ], scattering: [ 0.012, 0.018, 0.024 ], turbidity: 0.16,
 	time: 17.7, azimuth: 60, haze: 1.5, clouds: 0.45, warmth: 0.045,
+	coral: null, // where coral grows on the seabed: { x0, x1, z0, z1 } (m)
 	lip: false, // draw the sheet of water thrown clear of the face
 	wave: {},
 };
@@ -47,8 +48,9 @@ export const SPOTS = [
 			depths: [ [ 0, 0 ], [ 30, 1.4 ], [ 66, 2.3 ], [ 100, 5.6 ], [ 140, 10 ], [ 260, 20 ], [ 700, 52 ] ],
 		},
 		sand: [ 1.02, 0.97, 0.88 ],
-		absorption: [ 0.42, 0.058, 0.024 ], scattering: [ 0.006, 0.018, 0.028 ], turbidity: 0.09,
+		absorption: [ 0.3, 0.055, 0.024 ], scattering: [ 0.006, 0.018, 0.028 ], turbidity: 0.09,
 		time: 15.6, azimuth: 40, haze: 0.8, warmth: 0.01, lip: true,
+		coral: { x0: - 130, x1: 110, z0: - 30, z1: 125 },
 		takeOff: [ - 8, - 5 ], // the reef makes it stand up all at once, further in
 		wave: { amplitude: 1.5, period: 12.5, peakX: 10, bankLength: 122, bankMeander: 0.03, bankRight: 0.14, bankHeight: 0.44, bankDepth: 0.64, hollow: 0.95, faceWidth: 0.88, tilt: - 0.002 },
 	},

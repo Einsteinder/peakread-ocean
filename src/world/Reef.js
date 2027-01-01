@@ -237,6 +237,24 @@ const LAYERS = [
 	} },
 ];
 
+// A wave-swept Pacific reef: low massive and finger corals, cauliflower-like heads, plates a little
+// deeper, urchins and broken coral; none of the Caribbean sea fans, sea rods and barrel sponges.
+const SURF_LAYERS = [
+	{ mode: 'structure', occ: 0, spacing: 2.0, allow: 0.45, types: {
+		slab: [ 1.2, 1, 0, 0, 0 ], rock: [ 1.6, 1.8, 0, 0, 0 ], boulder: [ 1.6, 2.6, 0, 0, 0 ], lobes: [ 1.2, 2.6, 0, 0, 0 ], brainWide: [ 0.8, 1.2, 0, 0, 0 ], plate: [ 0, 0.7, 0, 0, 0 ],
+	} },
+	{ mode: 'colony', occ: 1, spacing: 0.62, allow: 0.25, types: {
+		brain: [ 0.9, 0.9, 0, 0, 0 ], knobby: [ 1.6, 1, 0, 0, 0 ], starlet: [ 1.5, 1.2, 0, 0, 0 ], lobes: [ 0.5, 1.1, 0, 0, 0 ], finger: [ 1.2, 2, 0, 0, 0 ],
+		staghorn: [ 0.3, 1.4, 0, 0, 0 ], lettuce: [ 0.7, 1.1, 0, 0, 0 ], plate: [ 0, 0.5, 0, 0, 0 ],
+	} },
+	{ mode: 'cover', occ: 1, spacing: 0.7, allow: 0.32, types: {
+		brain: [ 0.8, 0.9, 0, 0, 0 ], knobby: [ 1.4, 0.9, 0, 0, 0 ], starlet: [ 1.2, 0.9, 0, 0, 0 ], lobes: [ 0.4, 1, 0, 0, 0 ], lettuce: [ 0.5, 0.9, 0, 0, 0 ], finger: [ 0.6, 1, 0, 0, 0 ],
+	} },
+	{ mode: 'small', occ: 2, spacing: 0.5, allow: 0.25, types: {
+		urchin: [ 0.8, 0.4, 0, 0, 0 ], rubble: [ 1.2, 1, 0, 0, 0 ], knobby: [ 0.4, 0.3, 0, 0, 0 ], starlet: [ 0.4, 0.3, 0, 0, 0 ], finger: [ 0.3, 0.4, 0, 0, 0 ], halimeda: [ 0.4, 0.3, 0, 0, 0 ],
+	} },
+];
+
 // palette colour with per-colony variation; `warm` shifts it toward the red-brown pigments of
 // living tissue (the water column removes most of the red again)
 const hexColor = ( hex, rng, warm = 0 ) => {
@@ -255,11 +273,13 @@ const _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _box = new THREE
 
 export class Reef {
 
-	constructor( { scene, terrain, shoreField = null } ) {
+	// site: a surf spot's own coral instead of the island reef: { x0, x1, z0, z1 } on the seabed
+	constructor( { scene, terrain, shoreField = null, site = null } ) {
 
 		const t0 = performance.now();
 		this.terrain = terrain;
-		this.center = WORLD.reef.center.clone();
+		this.site = site;
+		this.center = site ? new THREE.Vector3( ( site.x0 + site.x1 ) / 2, 0, ( site.z0 + site.z1 ) / 2 ) : WORLD.reef.center.clone();
 		this.radius = WORLD.reef.radius;
 		this.group = new THREE.Group();
 		this.group.name = 'Reef';
@@ -282,6 +302,7 @@ export class Reef {
 			parent: this.group, terrain, center: this.center, radius: this.radius + 10,
 			floorAt: ( x, z ) => this.floorHeightAt( x, z ),
 			anchors: this.anchors,
+			bay: ! site,
 			shoreField, // keeps the bay fish out of the breakers
 		} );
 
@@ -371,10 +392,11 @@ export class Reef {
 		this.z0 = c.z - 70;
 		this.x1 = c.x + 120;
 		this.z1 = c.z + 115;
+		if ( this.site ) Object.assign( this, this.site );
 		// height field of solid structures (max y), for settling, collisions and the fish
 		this.hx0 = this.x0;
-		this.hz0 = Math.min( this.z0, BAY.z0 );
-		this.hfW = Math.ceil( ( Math.max( this.x1, BAY.x1 ) - this.hx0 ) / HF_CELL );
+		this.hz0 = this.site ? this.z0 : Math.min( this.z0, BAY.z0 );
+		this.hfW = Math.ceil( ( ( this.site ? this.x1 : Math.max( this.x1, BAY.x1 ) ) - this.hx0 ) / HF_CELL );
 		this.hfH = Math.ceil( ( this.z1 - this.hz0 ) / HF_CELL );
 		this.hf = new Float32Array( this.hfW * this.hfH ).fill( - Infinity );
 		// occupancy hash per layer ( x, z, r )
@@ -397,6 +419,33 @@ export class Reef {
 
 	// Reef framework density (0 sand .. 1 continuous reef) and zone weights at x, z.
 	habitat( x, z, out = {} ) {
+
+		return this.site ? this.surfHabitat( x, z, out ) : this.islandHabitat( x, z, out );
+
+	}
+
+	// Under a reef break: coral crowds the rock benches the terrain already has (its rock mask), with
+	// pale sand channels left open between them, and stands in scattered heads on the sand further out.
+	surfHabitat( x, z, out ) {
+
+		const n = this.noise, n2 = this.noise2, T = this.terrain;
+		const depth = - T.heightAt( x, z );
+		const i = Math.floor( x - T.origin ), j = Math.floor( z - T.origin );
+		const bench = T.struct ? Math.min( 1, T.struct[ j * T.res + i ] / 190 ) : 0;
+		const grown = smoothstep( - 0.3, 0.12, n.fbm( x / 13 + 7.7, z / 13 - 3.3, 3 ) );
+		const heads = smoothstep( 0.1, 0.32, n2.fbm( x / 15 - 11, z / 15 + 5, 3 ) ) * smoothstep( 3, 5, depth );
+		const dj = depth + n2.noise( x / 9 + 1.3, z / 9 ) * 0.35;
+		out.f = Math.max( bench * ( 0.3 + 0.7 * grown ), heads * 0.9 ) * smoothstep( 1.3, 2.0, dj ) * ( 1 - smoothstep( 13, 17, dj ) )
+			* smoothstep( 0, 14, Math.min( x - this.x0, this.x1 - x, z - this.z0, this.z1 - z ) );
+		out.depth = depth;
+		const shallow = 1 - smoothstep( 2.6, 4.6, dj );
+		out.w0 = shallow; out.w1 = 1 - shallow; out.w2 = 0; out.w3 = 0.001; out.w4 = 0;
+		out.u = z - this.center.z; out.v = x - this.center.x;
+		return out;
+
+	}
+
+	islandHabitat( x, z, out ) {
 
 		const n = this.noise, n2 = this.noise2;
 		const depth = - this.terrain.heightAt( x, z );
@@ -615,12 +664,14 @@ export class Reef {
 		_q2.setFromAxisAngle( _up, yaw );
 		_q.multiply( _q2 );
 
-		// keep below MAX_TOP: massive forms spread, others shrink
+		// keep below MAX_TOP: massive forms spread, others shrink. Under breaking waves the coral stays
+		// low: the trough in front of a wave draws the water down a long way
+		const maxTop = this.site ? Math.min( MAX_TOP, base * 0.66 ) : MAX_TOP;
 		const tilt = _v.y;
 		let top = base + model.top * s * sy * tilt - t.sink * model.top * s * sy;
-		if ( top > MAX_TOP && ! t.emerge ) {
+		if ( top > maxTop && ! t.emerge ) {
 
-			const room = MAX_TOP - base + t.sink * model.top * s * sy;
+			const room = maxTop - base + t.sink * model.top * s * sy;
 			const need = model.top * s * sy * tilt;
 			let f = room / need;
 			if ( t.flat && sy * f >= t.sy[ 0 ] * t.flat ) sy *= f;
@@ -639,13 +690,21 @@ export class Reef {
 
 			if ( s < s0 * 0.4 || s < t.scale[ 0 ] * 0.4 ) return false;
 			top = base + model.top * s * sy * tilt - t.sink * model.top * s * sy;
-			if ( top > MAX_TOP + 0.01 ) return false;
+			if ( top > maxTop + 0.01 ) return false;
 
 		}
 
 		const y = base - t.sink * model.top * s * sy;
 		const c1 = hexColor( t.c1[ Math.floor( rng() * t.c1.length ) ], rng, t.warm ?? 0.5 );
 		const c2 = hexColor( t.c2[ Math.floor( rng() * t.c2.length ) ], rng, t.warm ?? 0.5 );
+		if ( this.site && t.surface !== SURFACE.rock ) for ( const c of [ c1, c2 ] ) {
+
+			// sunlit shallow colonies are paler and more varied than the deep, shaded Caribbean ones
+			c.offsetHSL( ( rng() - 0.5 ) * 0.07, 0.12, 0 );
+			c.multiplyScalar( 1.7 );
+			c.r = Math.min( c.r, 1 ); c.g = Math.min( c.g, 1 ); c.b = Math.min( c.b, 1 );
+
+		}
 		const item = {
 			name, model, x, y, z, s, sx: sxz, sy, sz: 1 / sxz, q: _q.clone(),
 			c1: packColor( c1 ), c2: packColor( c2 ), seed: rng(), flex: t.flex ? t.flex * ( 0.8 + rng() * 0.4 ) : - ( t.warp ?? 0 ) * ( 0.6 + rng() * 0.8 ),
@@ -701,7 +760,7 @@ export class Reef {
 		lap( 'skip' );
 		this.placeFramework( rng, stats );
 		lap( 'framework' );
-		LAYERS.forEach( ( L, li ) => {
+		( this.site ? SURF_LAYERS : LAYERS ).forEach( ( L ) => {
 
 			const names = Object.keys( L.types );
 			const weights = names.map( ( k ) => L.types[ k ] );
@@ -754,10 +813,14 @@ export class Reef {
 
 		} );
 
-		this.placeBay( rng, stats );
-		lap( 'bay' );
-		this.placeMeadows( rng, stats );
-		lap( 'meadows' );
+		if ( ! this.site ) {
+
+			this.placeBay( rng, stats );
+			lap( 'bay' );
+			this.placeMeadows( rng, stats );
+			lap( 'meadows' );
+
+		}
 		this.placeAnchors();
 		this.counts = stats;
 		this.fields = null;

@@ -331,6 +331,12 @@ ${ SH ? /* wgsl */`
 		// the ripples and chop ride on the wave: the detail normal is rotated onto the tilted face
 		// (reoriented normal mapping) instead of being flattened by it, so a steep face keeps the
 		// full texture of the sea surface rather than turning into smooth plastic
+		// water drawn up a steep face stretches its ripples into fine lines running from the trough to
+		// the crest (the surf comes in along z): narrow along the crest, long up the face
+		let steep = smoothstep( 0.12, 0.45, length( Ns.xz ) ) * ( 1.0 - sat( shoreFoam * 1.5 ) ) * smoothstep( 0.5, 1.5, depth );
+		let drawn = textureSample( oceanDerivatives, smpAniso4Repeat, lagXZ * vec2f( 0.47, 0.045 ), ${ cN } ).xy * 0.9
+			+ textureSample( oceanDerivatives, smpAniso4Repeat, lagXZ * vec2f( 0.17, 0.021 ) + vec2f( 0.37, 0.11 ), ${ cN } ).xy * 0.7;
+		slopes += vec2f( drawn.x, drawn.y * 0.25 ) * steep * waterSurface.amplitude;
 		let nd = normalize( vec3f( - slopes.x, 1.0, - slopes.y ) );
 		let tq = Ns + vec3f( 0.0, 1.0, 0.0 );
 		let uq = vec3f( slopes.x, 1.0, slopes.y ) * nd.y;

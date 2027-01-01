@@ -165,7 +165,7 @@ export class App {
 		this.rocks.material.appliesHillShadow = true;
 
 		await progress( 0.23, 'Growing the reef…' );
-		this.reef = new Reef( { scene, terrain: this.terrainData, shoreField: this.shoreField } );
+		this.reef = new Reef( { scene, terrain: this.terrainData, shoreField: this.shoreField, site: spot && spot.coral } );
 
 		this.boat = new BoatModel();
 		scene.add( this.boat.group );

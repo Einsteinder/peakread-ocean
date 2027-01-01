@@ -90,7 +90,7 @@ export class SurfMode extends Rider {
 		ground.sandTint.value.set( ...spot.sand );
 		ground.rockTint.value.set( ...spot.rock );
 		ground.reefOn.value = 0;
-		const hide = [ app.reef.group, game.stand.group, game.stand.vendor.group, game.chandlery.group, game.chandlery.vendor.group, game.display.mesh ];
+		const hide = [ spot.coral ? null : app.reef.group, game.stand.group, game.stand.vendor.group, game.chandlery.group, game.chandlery.vendor.group, game.display.mesh ];
 		if ( ! spot.pier ) hide.push( app.boat.group );
 		for ( const o of hide ) if ( o ) o.visible = false;
 
