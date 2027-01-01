@@ -66,10 +66,11 @@ export class Terrain {
 				sandTint: [ 'vec3f', new Vector3( 1, 1, 1 ) ], // per surf spot: volcanic, pale coral, ...
 				rockTint: [ 'vec3f', new Vector3( 1, 1, 1 ) ],
 				reefOn: [ 'f32', 1 ],
+				dry: [ 'f32', 0 ], // summer-dry coast: straw grass and olive scrub instead of tropical green
 			},
 			attributes: { nodeData: 'vec4f' },
 		} );
-		this.params = { wetDarken: mat.uniforms.wetDarken, sandTint: mat.uniforms.sandTint, rockTint: mat.uniforms.rockTint, reefOn: mat.uniforms.reefOn };
+		this.params = { wetDarken: mat.uniforms.wetDarken, sandTint: mat.uniforms.sandTint, rockTint: mat.uniforms.rockTint, reefOn: mat.uniforms.reefOn, dry: mat.uniforms.dry };
 		this.uViewPos = mat.uniforms.viewPos;
 
 		mat.vertex = /* wgsl */`
@@ -506,12 +507,23 @@ const TERRAIN_SURFACE = /* wgsl */`
 		let creep = smoothstep( 0.45, 0.7, dN.y + ( dF.y - 0.45 ) * 0.5 ) * smoothstep( 0.9, 0.5, sp.y );
 		dirt = mix( dirt, lawn, creep * 0.8 );
 
+		if ( mat.dry > 0.0 ) {
+			let lum = dot( ground, vec3f( 0.2126, 0.7152, 0.0722 ) );
+			let scrub = smoothstep( 0.36, 0.54, dM.w * 0.5 + macroB * 0.3 + dN.y * 0.2 );
+			let straw = ( lum * 1.5 + 0.055 ) * vec3f( 1.32, 1.0, 0.56 );
+			let olive = ( lum * 0.95 + 0.018 ) * vec3f( 0.9, 1.0, 0.46 );
+			ground = mix( ground, mix( straw, olive, scrub * 0.8 ), mat.dry );
+		}
+
 		// ---- combine
 		let meadowW = ( 1.0 - jungleW ) * ( 1.0 - pathW ) * notRock * ( 1.0 - sandW ) * landW * ( 1.0 - screeW );
 		terMeadowW = meadowW;
 		var albedo = mix( ground, dirt, pathW );
 		albedo = mix( albedo, sand, max( sandW, underW * notRock ) );
-		albedo = mix( albedo, rockAlbedo * mat.rockTint, rockW );
+		// (on a dry coast the moss of the ledges is straw too)
+		let rockLum = dot( rockAlbedo, vec3f( 0.2126, 0.7152, 0.0722 ) );
+		let rockCol = mix( rockAlbedo, rockLum * vec3f( 1.12, 0.99, 0.78 ), mat.dry * smoothstep( 0.0, 0.25, ( rockAlbedo.y - rockAlbedo.x ) / max( rockLum, 0.001 ) + 0.1 ) );
+		albedo = mix( albedo, rockCol * mat.rockTint, rockW );
 
 		// ---- eroded beach scarp (splat alpha on land): storm-cut face of the foredune. Layered
 		// sandy soil (laminae of paler and darker sand, darker humus-stained patches), live roots

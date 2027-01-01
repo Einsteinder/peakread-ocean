@@ -31,7 +31,7 @@ export const vegParams = new UniformBlock( 'VegParams', {
 	// Position of the *main* camera. The shadow pass has its own cameraPosition, so all
 	// distance based effects (LOD split, fades) use this uniform to keep shadows consistent.
 	camPos: [ 'vec3f', new Vector3( 0, 10, 0 ) ],
-	pad0: [ 'f32', 0 ],
+	dry: [ 'f32', 0 ], // summer-dry coast (0..1): straw grass, olive-grey leaves
 	// Integrated gust-field offset (m). Integrated on the CPU so that changes of wind speed
 	// or direction never make the gust pattern jump.
 	gustOffset: [ 'vec2f', new Vector2() ],

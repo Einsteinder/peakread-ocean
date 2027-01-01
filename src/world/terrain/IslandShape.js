@@ -31,12 +31,12 @@ const CREST = 0.07;
 const CREST_N = Math.sqrt( 1 + CREST * CREST ) - CREST;
 
 // smooth envelope height of the ridge skeleton at (x, z)
-export function ridgeEnvelope( x, z ) {
+export function ridgeEnvelope( x, z, ridges = RIDGES ) {
 
 	let sum = 0;
-	for ( let r = 0; r < RIDGES.length; r ++ ) {
+	for ( let r = 0; r < ridges.length; r ++ ) {
 
-		const pts = RIDGES[ r ];
+		const pts = ridges[ r ];
 		let best = 0;
 		for ( let k = 0; k < pts.length - 1; k ++ ) {
 

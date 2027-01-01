@@ -862,7 +862,7 @@ function createGrassMaterial( field ) {
 	let vine = mix( mix( ${ C( 0x2e5219 ) }, ${ C( 0x4a7328 ) }, rnd ), ${ C( 0x7a8f4a ) }, centre * 0.3 ) * select( vec3f( 1.0 ), vec3f( 1.25, 1.05, 0.8 ), hf < 0.075 );
 	let flower = mix( ${ C( 0xb8479c ) }, ${ C( 0xf2e8ee ) }, smoothstep( 0.35, 0.9, centre ) );
 	let c = select( select( select( select( flower, vine, kind < 3.5 ), oatHead, kind < 2.5 ), oatStalk, kind < 1.5 ), grass, kind < 0.5 );
-	let albedo = c * select( 1.0, ao, kind < 2.5 );
+	let albedo = mix( c, ( luminance( c ) * 1.2 + 0.03 ) * vec3f( 1.3, 1.0, 0.55 ), vegParams.dry * 0.85 ) * select( 1.0, ao, kind < 2.5 );
 	s.albedo = albedo;
 	s.roughness = select( 0.8, 0.45, kind > 2.5 && kind < 3.5 );
 	s.metalness = 0.0;

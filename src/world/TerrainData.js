@@ -34,6 +34,9 @@ const DEFAULT_SITE = {
 	shelf: 0, // bare rock / reef seabed out to this distance from the shore (m)
 	seagrass: 1, rubble: 1, // share of the dark patches on the seabed
 	plugs: true, // rock towers on the summit ridge
+	ridges: null, // other hills instead of the island's, laid out like RIDGES (IslandShape.js)
+	village: true, // leave room for the village: open valley, footpaths, worn embankment
+	cliffFoot: 58, // how far behind the shore the cliffs start (m)
 };
 
 const profile = ( pts, d ) => {
@@ -92,7 +95,7 @@ export class TerrainData {
 		this.scarp = new Uint8Array( n ); // face of the eroded embankment behind the bay beach
 		this.rockSites = []; // outcrops / stacks for the rock scatter: { x, z, r, h, kind }
 		this.pads = []; // building pads flattened by the village (trampled ground in the splat map)
-		this.paths = PATHS;
+		this.paths = this.site.village ? PATHS : [];
 		this.timings = {};
 		this._F = { wx: 0, wz: 0, f170: 0, und: 0, deep: 0, E: 0, gx: 0, gz: 0 };
 		this._out = { h: 0, rock: 0, d: 0, bz: 0, carve: 0 };
@@ -147,7 +150,7 @@ export class TerrainData {
 		const n = this.noise, n3 = this.noise3;
 		const wx = x + n.fbm( x / 300, z / 300, 3 ) * 60 + n3.fbm( x / 130, z / 130, 2 ) * 28;
 		const wz = z + n.fbm( x / 300 + 7.1, z / 300 - 3.3, 3 ) * 60 + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28;
-		return ridgeEnvelope( wx, wz ) * this.site.massif;
+		return ridgeEnvelope( wx, wz, this.site.ridges || undefined ) * this.site.massif;
 
 	}
 
@@ -229,7 +232,7 @@ export class TerrainData {
 			// a wall of eroded cliffs close behind the beach, cut by gullies
 			if ( site.cliffs > 0 ) {
 
-				const foot = 58 + n.fbm( x / 90, 4.4, 2 ) * 16;
+				const foot = site.cliffFoot + n.fbm( x / 90, 4.4, 2 ) * 16;
 				const gul = n2.ridged( x / 46 + n.noise( x / 30, z / 40 ) * 0.5, z / 210, 4 );
 				const top = site.cliffs * ( 1 + n.fbm( x / 180, 9.7, 2 ) * 0.35 );
 				const u = e - foot - gul * 16;
@@ -256,7 +259,7 @@ export class TerrainData {
 			// the massif, carved by slope-aligned erosion noise; the village valley stays open
 			// (an elongated valley reaching north into the massif, like the bays of Moorea)
 			const bay = 1 - smoothstep( 120, 230, Math.abs( x - 22 - ( z + 100 ) * 0.08 + n.noise( z / 120, 3.7 ) * 30 ) );
-			const open = bay * ( 1 - smoothstep( 70, 340, e + n.noise( x / 80, z / 80 ) * 30 ) );
+			const open = site.ridges ? 0 : bay * ( 1 - smoothstep( 70, 340, e + n.noise( x / 80, z / 80 ) * 30 ) );
 			if ( F.E > 0.01 && open < 1 ) {
 
 				let m = F.E;
@@ -342,7 +345,7 @@ export class TerrainData {
 				// massif envelope only over the island body
 				if ( ellipseDist( x, z, 0, - 442, 640, 470 ) < 0 || ellipseDist( x, z, - 272, - 25, 160, 280 ) < 0 || ellipseDist( x, z, 288, - 12, 170, 300 ) < 0 ) {
 
-					AE[ k ] = ridgeEnvelope( wx + n3.fbm( x / 130, z / 130, 2 ) * 28, wz + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28 ) * this.site.massif;
+					AE[ k ] = ridgeEnvelope( wx + n3.fbm( x / 130, z / 130, 2 ) * 28, wz + n3.fbm( x / 130 + 5.2, z / 130 - 1.7, 2 ) * 28, this.site.ridges || undefined ) * this.site.massif;
 
 				}
 
@@ -650,7 +653,7 @@ export class TerrainData {
 		}
 
 		// ---- footpaths: worn, slightly sunken
-		for ( const p of PATHS ) {
+		for ( const p of this.paths ) {
 
 			let x0 = Infinity, x1 = - Infinity, z0 = Infinity, z1 = - Infinity;
 			for ( const [ px, pz ] of p.pts ) {
@@ -693,6 +696,7 @@ export class TerrainData {
 
 		const res = RES, o = this.origin, n = this.noise, n2 = this.noise2, n3 = this.noise3;
 		const scarp = this.scarp;
+		if ( ! this.site.village ) return;
 		const straight = this.site.straight;
 			const i0 = Math.floor( ( straight ? - 880 : - 200 ) - o ), i1 = Math.ceil( ( straight ? 880 : 230 ) - o );
 		const j0 = Math.floor( - 190 - o ), j1 = Math.ceil( 0 - o );
@@ -708,7 +712,7 @@ export class TerrainData {
 			// gaps: village core, pier foot, footpaths, rock
 			const vd = Math.hypot( ( x - VILLAGE.x ) * 0.8, z - VILLAGE.z );
 			let gap = smoothstep( 45, 70, vd ) * smoothstep( 10, 22, Math.abs( x - WORLD.pier.x ) ) * ( 1 - smoothstep( 0.15, 0.4, R0[ k ] ) );
-			for ( const p of PATHS ) {
+			for ( const p of this.paths ) {
 
 				const [ dist ] = polylineDistance( p.pts, x, z );
 				gap *= smoothstep( p.w + 1.5, p.w + 6, dist );
@@ -995,7 +999,7 @@ export class TerrainData {
 	pathDistance( x, z ) {
 
 		let best = Infinity;
-		for ( const p of PATHS ) best = Math.min( best, polylineDistance( p.pts, x, z )[ 0 ] - p.w );
+		for ( const p of this.paths ) best = Math.min( best, polylineDistance( p.pts, x, z )[ 0 ] - p.w );
 		return best;
 
 	}

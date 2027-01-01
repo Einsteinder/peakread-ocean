@@ -1,5 +1,6 @@
 import { SurfMode } from './surf/SurfMode.js';
 import { currentSpot, plantsFor } from './surf/Spots.js';
+import { buildShore } from './surf/Shores.js';
 import { Vector3, Euler, Color, MathUtils, Mesh } from './engine/index.js';
 import { GPU } from './engine/gpu/GPU.js';
 import { SunShadows } from './engine/render/Shadows.js';
@@ -143,11 +144,11 @@ export class App {
 		// the village flattens building pads into the heightmap: build it before any terrain
 		// data is derived (shore field, GPU textures, meshes)
 		await progress( 0.12, 'Building the village…' );
-		this.village = new Village( { scene, terrain: this.terrainData, colliders: this.colliders, ...( spot && { visible: spot.village, pier: spot.pier } ) } );
+		this.village = new Village( { scene, terrain: this.terrainData, colliders: this.colliders, shore: spot && ( ( ctx ) => buildShore( ctx, spot ) ) } );
 		if ( ! qs.has( 'noVeg' ) ) {
 
 			await progress( 0.14, 'Planting the island…' );
-			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village, select: spot && ( ( recs ) => plantsFor( spot, this.terrainData, recs ) ) } );
+			this.vegetation = new Vegetation( { scene, terrain: this.terrainData, village: this.village, select: spot && ( ( recs ) => plantsFor( spot, this.terrainData, recs, this.village.plants ) ) } );
 			useStaticVelocity( this.vegetation.group );
 
 		}
@@ -739,7 +740,7 @@ fn terrainWetness( xz: vec2f, h: f32 ) -> vec2f {
 			windSpeed: G.windSpeed.value,
 			windDir: G.windDir.value,
 			daylight: 1 - G.night.value,
-			nearPier: ( ! this.spot || this.spot.pier ) && Math.abs( p.x - WORLD.pier.x ) < 12 && p.z > WORLD.pier.zStart - 5 && p.z < WORLD.pier.zEnd + 8,
+			nearPier: ! this.spot && Math.abs( p.x - WORLD.pier.x ) < 12 && p.z > WORLD.pier.zStart - 5 && p.z < WORLD.pier.zEnd + 8,
 			boat: {
 				active: this.boatCtl.driven, rpm: this.boatCtl.rpm, throttle: this.boatCtl.throttle, speed: this.boatCtl.velocity.length(),
 				position: this.boat.group.position, listenerInside: this.player.mode === 'boat' && this.player.camMode === 'first',

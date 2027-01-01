@@ -61,8 +61,9 @@ const _lanternEuler = new Euler();
 
 export class Village {
 
-	// visible: false builds the village without leaving a trace of it; pier: false leaves out the pier
-	constructor( { scene, terrain, colliders, visible = true, pier = true } ) {
+	// visible: false builds the village without leaving a trace of it; pier: false leaves out the pier;
+	// shore( ctx ) builds something else in its place (surf/Shores.js), with the same materials
+	constructor( { scene, terrain, colliders, visible = true, pier = true, shore = null } ) {
 
 		if ( ! visible ) colliders = new colliders.constructor();
 		this.scene = scene;
@@ -85,6 +86,19 @@ export class Village {
 		this.harbor = this.B;
 		this.town = this.B;
 		this.inst = new InstancedProps( this.B );
+
+		if ( shore ) {
+
+			const built = shore( { B: this.B, terrain, rand, lights: this.lights } );
+			this.footprints = built.footprints;
+			this.plants = built.plants;
+			this.path = null;
+			this.sidePaths = built.roads.map( ( { points, width } ) => ( { width, samples: points.map( ( [ x, z ] ) => ( { p: new Vector3( x, 0, z ) } ) ) } ) );
+			this._assemble();
+			scene.add( this.group );
+			return;
+
+		}
 
 		const specs = this._layout( rand );
 		if ( visible ) this._flattenPads( specs );
