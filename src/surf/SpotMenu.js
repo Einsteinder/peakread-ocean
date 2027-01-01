@@ -35,11 +35,11 @@ export class SpotMenu {
 		this.el = document.createElement( 'div' );
 		this.el.id = 'spot-menu';
 		this.el.hidden = true;
-		this.el.innerHTML = '<h2>换个浪点</h2>';
+		this.el.innerHTML = '<h2>Change spot</h2>';
 		this.el.appendChild( this.strip( () => this.close() ) );
 		const close = document.createElement( 'button' );
 		close.className = 'close';
-		close.textContent = '继续冲浪';
+		close.textContent = 'Keep surfing';
 		close.onclick = () => this.close();
 		this.el.appendChild( close );
 		// the tap that opened the menu ends as a click on it: that one must not close it again
@@ -80,15 +80,14 @@ export class SpotMenu {
 		const box = document.createElement( 'div' ), row = document.createElement( 'div' ), note = document.createElement( 'div' );
 		row.className = 'spots';
 		note.className = 'spot-note';
-		const tell = ( s ) => note.textContent = s.note + ( /^[左右]跑 /.test( s.shape ) ? '（左右按冲浪者面向岸边算）' : '' );
+		const tell = ( s ) => note.textContent = s.note + ( /^(Left|Right) /.test( s.shape ) ? ' (left and right as the surfer sees it, facing the beach)' : '' );
 		for ( const s of SPOTS ) {
 
 			const b = document.createElement( 'button' );
 			b.type = 'button';
 			b.dataset.spot = s.id;
 			b.className = s === this.current ? 'on' : '';
-			b.innerHTML = `<small>${ s.region }</small><b>${ s.name }</b><small>${ s.shape }</small><small><i>${ s.level }</i>${ s === this.current ? ' · 当前' : '' }</small>`;
-			b.title = s.en;
+			b.innerHTML = `<small>${ s.region }</small><b>${ s.name }</b><small>${ s.shape }</small><small><i>${ s.level }</i>${ s === this.current ? ' · here now' : '' }</small>`;
 			b.addEventListener( 'pointerenter', () => tell( s ) );
 			b.addEventListener( 'focus', () => tell( s ) );
 			// Enter / Space on a card picks it; without this the start screen would take the key
@@ -121,7 +120,7 @@ export class SpotMenu {
 	go( spot, note ) {
 
 		rememberSpot( spot );
-		if ( note ) note.textContent = `正在前往${ spot.name }…`;
+		if ( note ) note.textContent = `Heading to ${ spot.name }…`;
 		const url = new URL( location.href );
 		url.searchParams.set( 'spot', spot.id );
 		location.href = url.href;

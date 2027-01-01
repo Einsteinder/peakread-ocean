@@ -19,6 +19,9 @@ const RISE = [ [ PADDLE_IN, 0 ], [ PADDLE_IN + 0.32, 1 ], [ PADDLE_IN + 0.5, 1 ]
 const UP = PADDLE_IN + 1.45, SINK = UP + 1.5, DOWN = 1.3; // no wave under the board: stand, slow down, lie back down
 export const WIPE = 2.8; // seconds from being knocked off by whitewater to lying on the board again
 const smooth = ( t ) => t * t * ( 3 - 2 * t );
+const clamp = ( x, a, b ) => Math.max( a, Math.min( b, x ) );
+// the part of the face a board can use, metres ahead of the crest
+const HIGH = 1.5, LOW = 3.3;
 function riseAt( time ) {
 
 	if ( time <= RISE[ 0 ][ 0 ] ) return 0;
@@ -58,7 +61,15 @@ export class Rider {
 		this.sea = { x: 0, z: 1 }; // unit vector the waves come from, at the rider
 		this.a0 = 0; // its azimuth
 		this.turn = 0; // board bank, -1..1
-		this.steer = 0;
+		this.steer = 0; // eased input down (+) or up (-) the face
+		this.push = 0; // eased input along the crest
+		this.line = 1; // the way along the crest they are heading for
+		this.theta = 0; // angle of the board off straight-to-the-beach, + along the crest
+		this.omega = 0; // how fast that swings, rad/s
+		this.speed = 0; // over the ground while riding, m/s
+		this.stance = 1; // which way the chest faces; feet stay put through a cutback
+		this.weight = 0; // -1 on the back foot .. 1 on the front foot
+		this.crouch = 0;
 		this.clock = 0;
 		this.sprayOwed = 0;
 		this.face = 1.6; // metres ahead of the crest
@@ -226,12 +237,12 @@ export class Rider {
 
 	}
 
-	// turn: -1..1 carving, low: 0..1 compression, sway: slow balance motion
+	// lean: toward the nose or tail, turn: -1..1 carving, low: 0..1 compression, sway: slow balance motion
 	poseStand( lean, turn, low, sway ) {
 
-		const w = sway * 0.12, k = low * 0.25;
+		const w = sway * 0.12, k = low * 0.3;
 		return [
-			[ 'Spine', 'Spine1', v( lean + turn * 0.25, 0.8 - k, 0.5 + k + Math.abs( turn ) * 0.15 ) ],
+			[ 'Spine', 'Spine1', v( lean + turn * 0.25, 0.85 - k * 0.7, 0.34 + k * 0.8 + Math.abs( turn ) * 0.12 ) ],
 			[ 'Neck', 'Head', v( - turn * 0.2, 0.85, 0.5 ) ],
 			[ 'L Thigh', 'L Calf', v( 0.55, - 0.5 + k, 0.65 + k ) ], [ 'L Calf', 'L Foot', v( 0.1, - 0.75, - 0.62 - k ) ],
 			[ 'R Thigh', 'R Calf', v( - 0.55, - 0.55 + k, 0.6 + k ) ], [ 'R Calf', 'R Foot', v( - 0.1, - 0.75, - 0.55 - k ) ],
@@ -547,7 +558,9 @@ export class Rider {
 		this.state = 'ride';
 		this.gap = this.face = gap; // eased onto the face while paddling in
 		this.phase = 0.4;
-		this.dir = dir;
+		if ( this.rise < 1.5 ) this.stance = dir;
+		this.dir = this.line = dir;
+		this.push = this.steer = this.omega = 0;
 		this.glide = Math.max( 0, - this.vx * this.sea.x - this.vz * this.sea.z ); // speed toward the beach
 		this.along = this.vx * this.sea.z - this.vz * this.sea.x;
 		this.rideTime = 0;
@@ -555,7 +568,9 @@ export class Rider {
 
 	}
 
-	// side: which way along the crest, fwd: down (+) or up (-) the face
+	// side: -1..1 along the crest, fwd: -1..1 down (+) or up (-) the face.
+	// The board only goes where it points: dropping down the face gains speed, climbing and hard
+	// turns spend it, and every change of line is a carve that takes time.
 	rideStep( dt, line, crests, depth, side, fwd ) {
 
 		const p = this.pos, sx = this.sea.x, sz = this.sea.z;
@@ -565,17 +580,26 @@ export class Rider {
 			.sort( ( a, b ) => Math.abs( a.s - this.gap ) - Math.abs( b.s - this.gap ) )[ 0 ];
 		if ( near ) this.gap += ( near.s - this.gap ) * Math.min( 1, dt * 7 );
 		this.lost = near || ! line.length ? 0 : this.lost + dt;
-		if ( side ) this.dir = side;
-		this.steer = fwd;
-		const up = this.riseT > PADDLE_IN + 0.8;
-		if ( up ) this.face = Math.max( 1.35, Math.min( 3.2, this.face + fwd * dt * 1.6 ) );
-		else this.face += ( Math.max( 1.5, Math.min( 2.4, this.face ) ) - this.face ) * Math.min( 1, dt * 2.5 );
-		// straight in until the feet are down, then along the wave
-		this.along += ( ( up ? this.dir * ( side ? 6.5 : 3.5 ) : 0 ) - this.along ) * Math.min( 1, dt * 3 );
+		// a tap leans, a held key commits
+		this.push += ( side - this.push ) * Math.min( 1, dt * 8 );
+		this.steer += ( fwd - this.steer ) * Math.min( 1, dt * 8 );
+		if ( Math.abs( this.push ) > 0.3 ) this.line = Math.sign( this.push );
 		// the wave picks the board up over a moment: until it is as fast, the crest gains on it
 		this.glide += ( c - this.glide ) * Math.min( 1, dt * 3.5 );
 		this.gap -= ( c - this.glide ) * dt;
-		if ( ! up ) this.face = Math.min( this.face, Math.max( 1.3, this.gap ) );
+		if ( this.riseT > PADDLE_IN + 0.8 ) this.carveStep( dt, c );
+		else {
+
+			// straight in until the feet are down
+			this.along -= this.along * Math.min( 1, dt * 3 );
+			this.speed = Math.hypot( c, this.along );
+			this.theta = Math.atan2( this.along, c );
+			this.omega = 0;
+			this.face += ( clamp( this.face, 1.5, 2.4 ) - this.face ) * Math.min( 1, dt * 2.5 );
+			this.face = Math.min( this.face, Math.max( 1.3, this.gap ) );
+
+		}
+
 		// shoreward with the wave (closing on the wanted spot on its face) and along the crest
 		const fix = ( this.gap - this.face ) * Math.min( 1, dt * 8 );
 		this.gap -= fix;
@@ -583,6 +607,36 @@ export class Rider {
 		this.vz = - sz * this.glide;
 		p.x += this.vx * dt + sx * fix + sz * this.along * dt;
 		p.z += this.vz * dt + sz * fix - sx * this.along * dt;
+
+	}
+
+	// c: speed of the wave. Steers the angle of the board; its place on the face follows from that
+	carveStep( dt, c ) {
+
+		const drive = Math.max( 0, this.push * this.line ), down = this.steer;
+		// wanted speed down the face, easing off before the foot and the lip; left alone, the board
+		// settles back to the middle
+		let drop = down > 0 ? down * 1.6 * clamp( ( LOW - this.face ) / 0.6, 0, 1 ) : down * 2 * clamp( ( this.face - HIGH ) / 0.5, 0, 1 );
+		const rest = clamp( this.face, 1.6, 2.5 ) - this.face;
+		drop += rest * 1.5 * ( 1 - Math.min( 1, Math.abs( down ) ) );
+		const aim = this.line * Math.acos( clamp( ( c + drop ) / Math.max( this.speed, 1 ), 0.27, 1 ) );
+		const swing = clamp( ( aim - this.theta ) * 4.5, - 2.5, 2.5 );
+		this.omega += ( swing - this.omega ) * Math.min( 1, dt * 9 );
+		this.theta = clamp( this.theta + this.omega * dt, - 1.35, 1.35 );
+		if ( Math.abs( this.theta ) > 0.12 ) this.dir = Math.sign( this.theta );
+
+		// out on the flat in front there is nothing left to slide down
+		const was = this.face;
+		let fall = this.speed * Math.cos( this.theta ) - c;
+		if ( fall > 0 ) fall *= clamp( ( LOW + 0.3 - was ) / 0.9, 0, 1 );
+		this.face = clamp( was + fall * dt, HIGH - 0.05, LOW + 0.4 );
+		const fell = dt > 0 ? ( this.face - was ) / dt : 0;
+		// the face is steep near the top and runs out flat at the foot
+		const steep = 0.45 * clamp( ( LOW + 0.5 - this.face ) / 1.6, 0.15, 1 );
+		const cruise = Math.hypot( c, 3.6 + 3 * drive ), lag = cruise - this.speed;
+		const push = 9.81 * steep * fell * 2.1 / Math.max( this.speed, 1 ) + lag * ( lag > 0 ? 1.8 : 0.6 ) - 0.22 * this.omega * this.omega;
+		this.speed = clamp( this.speed + push * dt, c, cruise + 3 );
+		this.along = this.speed * Math.sin( this.theta );
 
 	}
 
@@ -621,20 +675,24 @@ export class Rider {
 		const rises = line.length > 1 ? Math.max( - 0.7, Math.min( 0.7, ( profile( line, lag + 0.7 ) - profile( line, lag - 0.7 ) ) / 1.4 ) ) : 0;
 		this.slope = ( this.slope || 0 ) + ( rises - ( this.slope || 0 ) ) * Math.min( 1, dt * 10 );
 		// turn the board smoothly; idle surfers swing back to face the beach
-		const target = ride ? this.a0 + Math.atan2( this.along, - 3.5 ) : this.fpv ? this.a0 + this.yaw : duck ? this.duckAz : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : this.a0 + Math.PI;
+		const target = ride ? this.a0 + Math.PI - this.theta : this.fpv ? this.a0 + this.yaw : duck ? this.duckAz : Math.hypot( this.vx, this.vz ) > 0.3 ? Math.atan2( this.vx, this.vz ) : this.a0 + Math.PI;
 		const turn = Math.atan2( Math.sin( target - this.heading ), Math.cos( target - this.heading ) );
-		this.heading += turn * Math.min( 1, dt * ( ride ? 12 : this.fpv ? 20 : this.agile ) );
+		this.heading += turn * Math.min( 1, dt * ( ride ? 16 : this.fpv ? 20 : this.agile ) );
 		const heading = this.heading;
 		if ( ride ) this.riseT += dt;
 		this.rise = ride || pop && this.riseT < SINK ? riseAt( this.riseT ) : pop ? 3 * ( 1 - smooth( Math.min( 1, ( this.riseT - SINK ) / DOWN ) ) ) : 0;
 		this.float = ( this.float ?? 0.04 ) + ( ( ride && this.rise > 1 ? - 0.01 : this.fpv ? 0.1 : 0.04 ) - ( this.float ?? 0.04 ) ) * Math.min( 1, dt * 6 );
 		this.root.position.set( p.x, p.y + this.float - ( duck ? this.down : 0 ), p.z );
-		// bank the board into a carve: how hard the line or the height on the face is changing
-		const carve = ride ? Math.max( - 1, Math.min( 1, ( turn * 1.6 ) + this.steer * 0.55 * this.dir ) ) : pop && this.rise > 2 ? Math.max( - 1, Math.min( 1, turn * 3 ) ) : 0;
-		this.turn += ( carve - this.turn ) * Math.min( 1, dt * 5 );
+		// bank the board into a carve: the faster it goes and the tighter it turns, the further over
+		const carve = ride ? clamp( - this.omega * this.speed / 15, - 1, 1 ) : pop && this.rise > 2 ? Math.max( - 1, Math.min( 1, turn * 3 ) ) : 0;
+		this.turn += ( carve - this.turn ) * Math.min( 1, dt * ( ride ? 10 : 5 ) );
+		// front foot to drop, back foot to climb; folded through a turn, tall on a straight line
+		this.weight += ( ( ride ? this.steer : 0 ) - this.weight ) * Math.min( 1, dt * 6 );
+		const fold = Math.min( 1, Math.abs( this.turn ) * 0.9 + Math.abs( this.weight ) * 0.25 + ( ride ? Math.max( 0, 1.9 - this.face ) * 0.5 : 0 ) );
+		this.crouch += ( fold - this.crouch ) * Math.min( 1, dt * 7 );
 		// the board lies on the face: nose up or down it, and one rail higher when running along it
 		const d = heading - this.a0;
-		this.root.rotation.set( ( duck ? this.duckPitch : 0 ) - Math.atan( this.slope * Math.cos( d ) ), heading, - this.turn * 0.32 - Math.atan( this.slope * Math.sin( d ) ) * 0.7, 'YXZ' );
+		this.root.rotation.set( ( duck ? this.duckPitch : 0 ) - Math.atan( this.slope * Math.cos( d ) ), heading, - this.turn * 0.5 - Math.atan( this.slope * Math.sin( d ) ) * 0.7, 'YXZ' );
 		if ( ! this.model ) return;
 		this.clock += dt;
 		if ( ( ride || pop ) && this.riseT < PADDLE_IN ) this.phase += dt * 10; // strokes to catch it
@@ -643,10 +701,10 @@ export class Rider {
 		if ( this.rise === 0 ) this.showBody( dt, ride || pop ? 'ride' : 'prone', duck ? this.poseDuck() : this.poseProne(), PRONE, lying );
 		else {
 
-			const r = this.rise, standing = euler( 0, this.dir * Math.PI / 2, 0 );
+			const r = this.rise, standing = euler( 0, this.stance * Math.PI / 2, 0 );
 			// the body comes round and forward while the feet are swept under it
-			const crouched = euler( 0.35, this.dir * 1.15, 0, 'YXZ' );
-			const stand = () => this.poseStand( 0.08 * this.dir, this.turn * this.dir, Math.min( 1, Math.abs( this.turn ) + Math.max( 0, 2 - this.face ) * 0.5 ), Math.sin( this.clock * 2.3 ) + 0.4 * Math.sin( this.clock * 5.1 ) );
+			const crouched = euler( 0.35, this.stance * 1.15, 0, 'YXZ' );
+			const stand = () => this.poseStand( ( 0.08 - 0.24 * this.weight ) * this.stance, this.turn * this.stance, this.crouch, Math.sin( this.clock * 2.3 ) + 0.4 * Math.sin( this.clock * 5.1 ) );
 			const bones = r < 1 ? mixBones( this.poseProne(), this.posePress(), r )
 				: r < 1.5 ? mixBones( this.posePress(), this.poseTuck(), r * 2 - 2 )
 					: r < 2 ? mixBones( this.poseTuck(), this.poseCrouch(), r * 2 - 3 )

@@ -27,8 +27,8 @@ const WAVE = {
 
 export const SPOTS = [
 	{
-		id: 'manasquan', name: '马纳斯宽', en: 'Manasquan', region: '美国 新泽西', level: '中级', shape: '右跑 · 堤坝浪',
-		note: '石堤旁堆起的沙洲，浪从堤边起，一路往右跑，陡而快',
+		id: 'manasquan', name: 'Manasquan', region: 'New Jersey, USA', level: 'Intermediate', shape: 'Right · off a jetty',
+		note: 'A sandbar built up beside a stone jetty; waves start at the rocks and run right, steep and fast',
 		terrain: {
 			straight: true, massif: 0, inland: 0.1, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 30, 1.4 ], [ 70, 3.4 ], [ 120, 6.8 ], [ 260, 14 ], [ 700, 40 ] ],
@@ -41,8 +41,8 @@ export const SPOTS = [
 		wave: { amplitude: 1.1, period: 9.5, peakX: - 50, bankLength: 108, bankMeander: 0.03, bankRight: 0.85, bankHeight: 0.44, bankDepth: 0.68, hollow: 0.75, faceWidth: 0.95, tilt: 0.003 },
 	},
 	{
-		id: 'pipeline', name: '管道', en: 'Pipeline', region: '美国 夏威夷', level: '高手', shape: '左跑 · 礁石管浪',
-		note: '涌浪从深水直接撞上浅礁，又高又空，往左开管',
+		id: 'pipeline', name: 'Pipeline', region: 'Hawaii, USA', level: 'Expert', shape: 'Left · hollow reef break',
+		note: 'Deep-water swell hits a shallow reef: tall, hollow waves that barrel to the left',
 		terrain: {
 			straight: true, massif: 0.62, reef: false, shelf: 84, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 30, 1.4 ], [ 66, 2.3 ], [ 100, 5.6 ], [ 140, 10 ], [ 260, 20 ], [ 700, 52 ] ],
@@ -55,8 +55,8 @@ export const SPOTS = [
 		wave: { amplitude: 1.5, period: 12.5, peakX: 10, bankLength: 122, bankMeander: 0.03, bankRight: 0.14, bankHeight: 0.44, bankDepth: 0.64, hollow: 0.95, faceWidth: 0.88, tilt: - 0.002 },
 	},
 	{
-		id: 'jaco', name: '哈科', en: 'Jacó', region: '哥斯达黎加', level: '入门', shape: '左右跑 · 沙底',
-		note: '深色沙滩上好几个小浪峰，浪软，左右都能冲',
+		id: 'jaco', name: 'Jacó', region: 'Costa Rica', level: 'Easy', shape: 'Both ways · sand bottom',
+		note: 'Several small, soft peaks along a dark sand beach, good in both directions',
 		terrain: {
 			massif: 0.6, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 70, 2.9 ], [ 140, 6 ], [ 260, 12 ], [ 700, 40 ] ],
@@ -67,8 +67,8 @@ export const SPOTS = [
 		wave: { amplitude: 0.85, period: 9.5, peakX: - 35, bankLength: 112, bankMeander: 0.16, bankHeight: 0.34, bankDepth: 0.56, hollow: 0.3, faceWidth: 1.15 },
 	},
 	{
-		id: 'shidashita', name: '志田下', en: 'Shidashita', region: '日本 千叶', level: '中级', shape: '左右跑 · 沙底',
-		note: '东京奥运冲浪场地，黑沙、防波堤，浪峰多、起得快',
+		id: 'shidashita', name: 'Shidashita', region: 'Chiba, Japan', level: 'Intermediate', shape: 'Both ways · sand bottom',
+		note: 'The Tokyo Olympics surf venue: dark sand, breakwaters, many peaks that stand up quickly',
 		terrain: {
 			straight: true, massif: 0.14, inland: 0.25, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 70, 3.3 ], [ 130, 7 ], [ 260, 13 ], [ 700, 38 ] ],
@@ -84,8 +84,8 @@ export const SPOTS = [
 		wave: { amplitude: 1.12, period: 9.5, peakX: - 37, bankLength: 112, bankMeander: 0.14, bankHeight: 0.38, bankDepth: 0.62, hollow: 0.65 },
 	},
 	{
-		id: 'houhai', name: '后海', en: 'Houhai', region: '中国 三亚', level: '新手', shape: '左右跑 · 沙底',
-		note: '山包住的浅湾，细白沙，浪小而缓，适合长板和学起乘',
+		id: 'houhai', name: 'Houhai', region: 'Sanya, China', level: 'Beginner', shape: 'Both ways · sand bottom',
+		note: 'A shallow bay between hills with fine white sand; small, gentle waves for learning to pop up',
 		terrain: {
 			massif: 0.42, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 80, 2.8 ], [ 160, 6 ], [ 260, 10 ], [ 700, 34 ] ],
@@ -96,8 +96,8 @@ export const SPOTS = [
 		wave: { amplitude: 0.68, period: 8.5, peakX: - 38, variation: 0.25, bankLength: 125, bankMeander: 0.1, bankHeight: 0.32, bankDepth: 0.55, hollow: 0.1, faceWidth: 1.3 },
 	},
 	{
-		id: 'malibu', name: '马里布', en: 'Malibu', region: '美国 洛杉矶', level: '入门', shape: '右跑 · 长点浪',
-		note: '码头旁的鹅卵石岬角，一道浪往右慢慢跑很长',
+		id: 'malibu', name: 'Malibu', region: 'Los Angeles, USA', level: 'Easy', shape: 'Right · long point break',
+		note: 'A cobblestone point beside the pier; one wave peels slowly to the right for a long way',
 		terrain: {
 			straight: true, massif: 0.55, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 70, 3.1 ], [ 140, 6.5 ], [ 260, 13 ], [ 700, 42 ] ],
@@ -108,8 +108,8 @@ export const SPOTS = [
 		wave: { amplitude: 0.9, period: 12.5, variation: 0.2, peakX: - 62, bankLength: 165, bankMeander: 0.02, bankRight: 0.9, bankHeight: 0.44, bankDepth: 0.74, hollow: 0.35, faceWidth: 1.1, tilt: 0.005 },
 	},
 	{
-		id: 'blacks', name: '黑沙滩峡谷', en: "Black's Beach", region: '美国 圣地亚哥', level: '高手', shape: '左右跑 · 大三角浪',
-		note: '海底峡谷把涌浪聚到一处，高崖下厚重的三角浪',
+		id: 'blacks', name: "Black's Beach", region: 'San Diego, USA', level: 'Expert', shape: 'Both ways · big A-frames',
+		note: 'An underwater canyon focuses the swell into heavy peaks below tall cliffs',
 		terrain: {
 			straight: true, massif: 0, inland: 0.5, cliffs: 74, reef: false, seagrass: 0, rubble: 0, plugs: false,
 			depths: [ [ 0, 0 ], [ 50, 2.4 ], [ 100, 5.4 ], [ 160, 10.5 ], [ 260, 22 ], [ 700, 60 ] ],

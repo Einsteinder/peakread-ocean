@@ -40,13 +40,13 @@ export class TouchPad {
 		this.el = document.createElement( 'div' );
 		this.el.id = 'surf-touch';
 		this.stick();
-		this.button( '起乘', 'Space' );
-		this.button( '快划', 'ShiftLeft' );
-		this.button( '潜越', 'KeyC' );
-		this.button( '下板', 'KeyQ' );
-		this.button( '视角', 'KeyV', 'small' );
-		this.button( '归位', 'KeyR', 'small' );
-		this.button( '浪点', 'KeyN', 'small' );
+		this.button( 'Pop up', 'Space' );
+		this.button( 'Sprint', 'ShiftLeft' );
+		this.button( 'Dive', 'KeyC' );
+		this.button( 'Exit', 'KeyQ' );
+		this.button( 'View', 'KeyV', 'small' );
+		this.button( 'Reset', 'KeyR', 'small' );
+		this.button( 'Spots', 'KeyN', 'small' );
 		document.body.appendChild( this.el );
 
 	}
@@ -124,12 +124,16 @@ export class TouchPad {
 			const n = Math.hypot( x, y );
 			if ( n > 1 ) x /= n, y /= n;
 			knob.style.transform = `translate(${ x * R * 0.62 }px, ${ y * R * 0.62 }px)`;
+			// how far it is pushed, for carving; the keys below still drive paddling
+			const far = Math.min( 1, n ), soft = far < 0.12 ? 0 : ( far - 0.12 ) / 0.88 / far;
+			this.input.stick = { x: x * soft, y: - y * soft };
 			for ( const [ code, on ] of [ [ 'KeyA', x < - 0.35 ], [ 'KeyD', x > 0.35 ], [ 'KeyW', y < - 0.35 ], [ 'KeyS', y > 0.35 ] ] ) keys[ on ? 'add' : 'delete' ]( code );
 
 		};
 		this.hold( base, move, move, () => {
 
 			knob.style.transform = '';
+			this.input.stick = null;
 			for ( const code of [ 'KeyA', 'KeyD', 'KeyW', 'KeyS' ] ) keys.delete( code );
 
 		} );

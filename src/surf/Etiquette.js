@@ -3,7 +3,7 @@
 // dropping in on them costs it, and respect decides how many waves you are given.
 export const YOU = 'you', THEM = 'them';
 
-const LEVELS = [ [ 4, '自己人' ], [ 2, '受欢迎' ], [ 0, '新面孔' ], [ - 2, '没礼貌' ], [ - 9, '浪霸' ] ];
+const LEVELS = [ [ 4, 'Local' ], [ 2, 'Welcome' ], [ 0, 'New face' ], [ - 2, 'Rude' ], [ - 9, 'Wave hog' ] ];
 
 export class Etiquette {
 

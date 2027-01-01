@@ -11,21 +11,21 @@ const WAVE_TIME = 7; // s from a wave reaching the lineup until it is settled wh
 const NEAR = 45; // the player is part of this lineup within this distance
 
 const SAY = {
-	thanks: [ '谢谢让浪!', '谢啦,下一道你的!', '讲究!' ],
-	angry: [ '喂!这是我的浪!', '别抢浪啊!', '懂不懂规矩!' ],
-	yours: [ '这道你的,上!', '轮到你了,走走走!', '你来你来!' ],
-	hostile: [ '你抢我的,我也抢你的!', '不等你了!' ],
-	cheer: [ '漂亮!', '好浪!', '呜呼——!' ],
-	small: [ '这道太小,不走了', '没力,你要就拿去', '等下一道' ],
-	missed: [ '怎么不走?可惜了', '下次大胆点!' ],
+	thanks: [ 'Thanks for the wave!', 'Cheers, next one is yours!', 'Classy!' ],
+	angry: [ 'Hey! That was my wave!', 'Don\'t drop in!', 'Know the rules!' ],
+	yours: [ 'This one is yours, go!', 'Your turn, go go go!', 'You take it!' ],
+	hostile: [ 'You took mine, I take yours!', 'Not waiting for you!' ],
+	cheer: [ 'Nice!', 'Great wave!', 'Woohoo!' ],
+	small: [ 'Too small, not going', 'No push in it, yours if you want', 'Next one' ],
+	missed: [ 'Why didn\'t you go?', 'Be bolder next time!' ],
 };
 const pick = ( list ) => list[ Math.floor( Math.random() * list.length ) ];
 
 // at: metres along the crest from the player's spot, out: metres to sea of it (in view while waiting)
 const CAST = [
-	{ name: '小鹿', at: 4.5, out: 5, file: 'surfer-f', look: surferLook( FEMALE_HANDS, '0.0, 0.06, 0.085' ), board: [ 0xf0d9a8, 0xc4472b ] },
-	{ name: '阿海', at: - 5.5, out: 7.5, file: 'surfer', look: surferLook( MALE_HANDS, '0.012, 0.03, 0.12', '0.1, 0.16, 0.42' ), board: [ 0xdfe8ea, 0x1d4f9c ] },
-	{ name: '老陈', at: 9.5, out: 10, file: 'surfer', look: surferLook( MALE_HANDS, '0.05, 0.006, 0.005', '0.5, 0.06, 0.05' ), board: [ 0xe8c24a, 0x3a2a1c ] },
+	{ name: 'Lulu', at: 4.5, out: 5, file: 'surfer-f', look: surferLook( FEMALE_HANDS, '0.0, 0.06, 0.085' ), board: [ 0xf0d9a8, 0xc4472b ] },
+	{ name: 'Kai', at: - 5.5, out: 7.5, file: 'surfer', look: surferLook( MALE_HANDS, '0.012, 0.03, 0.12', '0.1, 0.16, 0.42' ), board: [ 0xdfe8ea, 0x1d4f9c ] },
+	{ name: 'Chen', at: 9.5, out: 10, file: 'surfer', look: surferLook( MALE_HANDS, '0.05, 0.006, 0.005', '0.5, 0.06, 0.05' ), board: [ 0xe8c24a, 0x3a2a1c ] },
 ];
 
 class Local extends Rider {
@@ -316,7 +316,7 @@ class Local extends Rider {
 		this.tag.style.display = show ? '' : 'none';
 		if ( ! show ) return;
 		this.bubble.style.visibility = this.speechT > 0 ? '' : 'hidden';
-		this.label.textContent = first ? `▼ ${ this.name } · 优先` : this.name;
+		this.label.textContent = first ? `▼ ${ this.name } · priority` : this.name;
 		this.label.style.color = first ? '#ffd76a' : '#fff';
 		// keep a speech bubble on the screen
 		const half = this.speechT > 0 ? this.tag.offsetWidth / 2 + 6 : 0;
@@ -440,7 +440,7 @@ export class Lineup {
 		if ( holder.state === 'ride' ) holder.stopRide( true );
 		holder.say( pick( SAY.angry ), 'angry', 5 );
 		this.rules.droppedIn();
-		this.flash( `抢了${ holder.name }的浪 · 口碑 −2`, '#ff8d7a' );
+		this.flash( `Dropped in on ${ holder.name } · respect −2`, '#ff8d7a' );
 
 	}
 
@@ -460,7 +460,7 @@ export class Lineup {
 			if ( wave.went && ! wave.dropIn && ! wave.playerUp && this.playerWaiting ) {
 
 				this.rules.yielded();
-				this.flash( `让浪给${ holder.name } · 口碑 +1`, '#9df0b4' );
+				this.flash( `Gave way to ${ holder.name } · respect +1`, '#9df0b4' );
 				const other = this.closest( this.locals.filter( ( l ) => l !== holder ) );
 				( holder.state === 'ride' ? holder : other ).say( pick( SAY.thanks ), 'wave' );
 
@@ -524,9 +524,9 @@ export class Lineup {
 		this.panel.style.display = show ? '' : 'none';
 		if ( ! show ) return;
 		const r = this.rules, flash = this.toastT > 0;
-		this.who.textContent = flash ? this.toast : this.holder?.passed ? `${ this.holder.name }不走这道 · 你可以上` : this.holder ? `这道浪:${ this.holder.name }优先` : '这道浪:轮到你';
+		this.who.textContent = flash ? this.toast : this.holder?.passed ? `${ this.holder.name } is not going · it is yours` : this.holder ? `This wave: ${ this.holder.name } has priority` : 'This wave: your turn';
 		this.who.style.color = flash ? this.toastColor : this.priority ? '#ffd76a' : '#9df0b4';
-		this.meter.textContent = `口碑 ${ r.respect > 0 ? '+' : r.respect < 0 ? '−' : '' }${ Math.abs( r.respect ) } ${ r.level } · 让浪 ${ r.yields } · 抢浪 ${ r.dropIns }`;
+		this.meter.textContent = `Respect ${ r.respect > 0 ? '+' : r.respect < 0 ? '−' : '' }${ Math.abs( r.respect ) } ${ r.level } · gave way ${ r.yields } · dropped in ${ r.dropIns }`;
 
 	}
 

@@ -47,7 +47,7 @@ export class SurfMode extends Rider {
 		this.zoom = 1;
 		this.lookIdle = 0;
 		this.fpv = false; // first person view, toggled with V
-		this.message = '点击锁定鼠标 · WASD 划水 · 浪到身后点左键起乘 · C 潜越 · V 切视角';
+		this.message = 'Click to capture the mouse · WASD to paddle · left click to pop up when a wave reaches you · C to duck dive · V for first person';
 		this.messageT = 8;
 
 		this.loadRider( 'surfer' ).catch( ( e ) => console.error( 'surfer load failed', e ) );
@@ -68,8 +68,8 @@ export class SurfMode extends Rider {
 		if ( card ) {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
-			card.querySelector( '.tw-start-cta span:last-child' ).textContent = '点击开始冲浪';
-			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>左手摇杆划水，右手按钮起乘和潜越</span>' : '<span><kbd>鼠标</kbd>转视角 / 滚轮远近</span><span><kbd>左键</kbd>起乘</span><span><kbd>右键</kbd>快划</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>划水 / 控板</span><span><kbd>Shift</kbd>快划</span><span><kbd>空格</kbd>起乘</span><span><kbd>C</kbd>潜越白水</span><span><kbd>V</kbd>第一视角</span><span><kbd>R</kbd>回浪点</span><span><kbd>Q</kbd>下板</span><span><kbd>N</kbd>换浪点</span>';
+			card.querySelector( '.tw-start-cta span:last-child' ).textContent = 'Click to start surfing';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>Left stick to paddle, right buttons to pop up and dive</span>' : '<span><kbd>Mouse</kbd>Look / wheel zooms</span><span><kbd>Left click</kbd>Pop up</span><span><kbd>Right click</kbd>Sprint</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Paddle / steer</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>Space</kbd>Pop up</span><span><kbd>C</kbd>Duck dive</span><span><kbd>V</kbd>First person</span><span><kbd>R</kbd>Back to lineup</span><span><kbd>Q</kbd>Get off</span><span><kbd>N</kbd>Change spot</span>';
 
 		}
 		this.menu = new SpotMenu( spot );
@@ -155,7 +155,7 @@ export class SurfMode extends Rider {
 		this.touch = true;
 		this.pad = new TouchPad( this.input );
 		this.picture = new PhonePicture( this.app );
-		this.message = '摇杆划水 · 浪到身后点「起乘」 · 白水来了点「潜越」';
+		this.message = 'Stick to paddle · tap Pop up when a wave reaches you · tap Dive under whitewater';
 
 	}
 
@@ -188,7 +188,7 @@ export class SurfMode extends Rider {
 			this.fpv = ! this.fpv;
 			this.yaw = this.state === 'ride' ? 0 : this.yaw;
 			this.pitch = 0;
-			this.say( this.fpv ? '第一视角' : '第三视角', 2 );
+			this.say( this.fpv ? 'First person' : 'Third person', 2 );
 
 		}
 		if ( inp.hit( 'KeyR' ) ) {
@@ -196,7 +196,7 @@ export class SurfMode extends Rider {
 			this.state = 'paddle';
 			p.set( SPOT_X, p.y, this.lineupZ );
 			this.vx = this.vz = this.along = this.yaw = this.pitch = 0;
-			this.say( '回到浪点', 2 );
+			this.say( 'Back at the lineup', 2 );
 
 		}
 		this.rest = Math.max( 0, this.rest - dt );
@@ -204,7 +204,11 @@ export class SurfMode extends Rider {
 		const strafe = axis( 'KeyA', 'KeyD' ), fwd = axis( 'KeyS', 'KeyW' );
 		// along the wave, screen right: the sign flips when the camera is turned round to the beach
 		const viewAz = this.yaw + ( this.fpv && this.state === 'ride' ? this.heading - this.a0 : 0 );
-		const side = - strafe * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 );
+		// kept while a key is held: turning the view or the board never swaps the keys mid-carve
+		const stick = inp.stick, sx1 = stick ? stick.x : strafe, sy1 = stick ? stick.y : fwd;
+		if ( ! this.facing || this.facedFpv !== this.fpv || Math.hypot( sx1, sy1 ) < 0.05 ) this.facing = Math.cos( viewAz ) >= 0 ? 1 : - 1;
+		this.facedFpv = this.fpv;
+		const side = - sx1 * this.facing, down = - sy1 * this.facing; // W is up the screen: up the face, seen from the beach
 
 		const inSpot = !! behind && behind.s < 5.5 && depth > 0.9 && depth < MAX_DEPTH;
 		this.ready = inSpot && this.state === 'paddle';
@@ -212,7 +216,7 @@ export class SurfMode extends Rider {
 		const dry = ( x, z ) => { const h = this.terrain.heightAt( x, z ); return h > - 0.3 && h > this.terrain.heightAt( p.x, p.z ); };
 		if ( this.state === 'paddle' && inp.hit( 'KeyC' ) && ! this.rest ) {
 
-			if ( depth < 1.2 ) this.say( '水太浅,潜不下去', 2 );
+			if ( depth < 1.2 ) this.say( 'Too shallow to dive', 2 );
 			else this.duck();
 
 		}
@@ -222,8 +226,8 @@ export class SurfMode extends Rider {
 			this.sprint = 0;
 			const x = p.x, z = p.z, how = this.duckStep( dt, surfaceY, depth, inp.down( 'KeyC' ) );
 			if ( dry( p.x, p.z ) ) p.set( x, p.y, z );
-			if ( how === 'hit' ) this.fall( '潜晚了,被白水卷走!早半秒按' );
-			else if ( how === 'up' ) this.say( this.through ? '潜过去了!接着往外划' : '浮上来了 · 等白水快到面前再潜', 2.5 );
+			if ( how === 'hit' ) this.fall( 'Too late, the whitewater got you! Dive half a second sooner' );
+			else if ( how === 'up' ) this.say( this.through ? 'Made it under! Keep paddling out' : 'Back up · dive when the whitewater is almost on you', 2.5 );
 
 		} else if ( this.state === 'paddle' ) {
 
@@ -243,19 +247,19 @@ export class SurfMode extends Rider {
 				this.eager = false;
 				if ( this.ready ) {
 
-					this.catchWave( behind, side, '用力划,追上浪!' );
+					this.catchWave( behind, side, 'Paddle hard, catch it!' );
 
 				} else {
 
 					// getting up works anywhere; without a wave it is only a short glide
 					this.popUp();
-					this.say( depth <= 0.9 ? '起乘!水太浅没有浪推,往外划一点' : depth >= MAX_DEPTH ? '起乘!这里水深没有浪推,往岸边划' : '起乘!浪还没到,站不了多久', 3.2 );
+					this.say( depth <= 0.9 ? 'Up! Too shallow for a wave here, paddle out a little' : depth >= MAX_DEPTH ? 'Up! Too deep for a wave here, paddle toward the beach' : 'Up! No wave yet, this won\'t last long', 3.2 );
 
 				}
 
 			}
 
-			if ( this.knocked( dt, depth ) ) this.fall( '被白水打翻了!等浪过去,再爬回板上' );
+			if ( this.knocked( dt, depth ) ) this.fall( 'Knocked off by whitewater! Let it pass, then climb back on' );
 
 		} else if ( this.state === 'pop' ) {
 
@@ -264,17 +268,17 @@ export class SurfMode extends Rider {
 			const nx = x + this.vx * dt, nz = z + this.vz * dt;
 			if ( ! dry( nx, z ) ) p.x = nx;
 			if ( ! dry( p.x, nz ) ) p.z = nz;
-			if ( over ) this.say( '没有浪推,趴回板上了', 2 );
+			if ( over ) this.say( 'No wave to push you, lying back down', 2 );
 			// it only picks up a board pointing with it
-			else if ( inSpot && Math.cos( this.heading - this.a0 ) < 0.2 ) this.catchWave( behind, side, '浪到了,接着站住!' );
-			else if ( this.knocked( dt, depth ) ) this.fall( '被白水打翻了!等浪过去,再爬回板上' );
+			else if ( inSpot && Math.cos( this.heading - this.a0 ) < 0.2 ) this.catchWave( behind, side, 'Here it comes, stay on your feet!' );
+			else if ( this.knocked( dt, depth ) ) this.fall( 'Knocked off by whitewater! Let it pass, then climb back on' );
 
 		} else if ( this.state === 'wipe' ) {
 
 			if ( inp.hit( 'Space' ) ) this.eager = true; // pressed under water: get up as soon as the board is back
 			if ( this.wipeStep( dt, surfaceY ) ) {
 
-				this.say( '爬回板上了 · 往外划,躲开溃浪区' );
+				this.say( 'Back on the board · paddle out, away from the breaking waves' );
 
 			}
 
@@ -285,16 +289,22 @@ export class SurfMode extends Rider {
 			if ( before < PADDLE_IN && this.rideTime >= PADDLE_IN ) {
 
 				// screen left or right of the side that is still open
-				const right = this.dir * ( Math.cos( viewAz ) >= 0 ? 1 : - 1 ) < 0;
-				this.say( `起乘!${ right ? '右' : '左' }边浪没溃,${ this.touch ? `摇杆往${ right ? '右' : '左' }推` : `按住 ${ right ? 'D' : 'A' } 跑` }` );
+				const right = this.dir * this.facing < 0;
+				this.say( `Up! The wave is open on the ${ right ? 'right' : 'left' }: ${ this.touch ? `push the stick ${ right ? 'right' : 'left' }` : `hold ${ right ? 'D' : 'A' }` }` );
 
 			}
-			this.rideStep( dt, line, crests, depth, side, fwd );
+			if ( before < 4 && this.rideTime >= 4 ) {
+
+				const [ up, low ] = this.touch ? [ 'Stick up', 'Stick down' ] : [ 'W', 'S' ];
+				this.say( `${ this.facing > 0 ? low : up }: drop for speed · ${ this.facing > 0 ? up : low }: climb the face · other way: cut back`, 3 );
+
+			}
+			this.rideStep( dt, line, crests, depth, side, down );
 			const faded = this.lost > 4 && depth > 6; // a broken wave has no peak to find: keep riding it
 			if ( depth < 0.6 || faded || inp.hit( 'KeyQ' ) ) {
 
 				this.best = Math.max( this.best, this.rideTime );
-				this.say( `滑了 ${ this.rideTime.toFixed( 1 ) } 秒${ faded ? ',浪散了' : '' } · ${ this.touch ? '点「归位」' : '按 R' }回到浪点`, 5 );
+				this.say( `Rode ${ this.rideTime.toFixed( 1 ) } s${ faded ? ', the wave faded' : '' } · ${ this.touch ? 'tap Reset' : 'press R' } to go back to the lineup`, 5 );
 				this.state = 'paddle';
 				if ( this.fpv ) this.yaw = this.pitch = 0;
 				this.vx = this.vz = this.along = 0;
@@ -302,7 +312,7 @@ export class SurfMode extends Rider {
 			} else if ( this.knocked( dt, depth ) ) {
 
 				this.best = Math.max( this.best, this.rideTime );
-				this.fall( `滑了 ${ this.rideTime.toFixed( 1 ) } 秒,被白水打翻 · 要往没溃的一侧跑` );
+				this.fall( `Rode ${ this.rideTime.toFixed( 1 ) } s, then the whitewater got you · head for the open side` );
 
 			}
 
@@ -337,21 +347,21 @@ export class SurfMode extends Rider {
 
 		this.messageT -= dt;
 		this.hud.textContent = this.messageT > 0 ? this.message
-			: this.state === 'wipe' ? '被卷在水下……'
-			: this.state === 'duck' ? '潜在水下……'
-			: this.state === 'pop' ? '站在板上 · 没有浪推'
-			: this.state === 'ride' ? `滑行 ${ this.rideTime.toFixed( 1 ) } 秒`
-				: this.rolling ? ( this.touch ? '白水来了,点「潜越」!' : '白水来了,按 C 潜下去!' )
-				: depth >= MAX_DEPTH ? '深水区 · 浪还没成形'
-				: this.ready && this.lineup.priority ? `${ this.lineup.priority.name }优先 · 等着就是让浪,起乘就是抢浪`
-				: this.ready ? ( this.touch ? '现在点「起乘」!' : '现在点左键或按空格!' ) : `等浪${ this.best ? ` · 最长 ${ this.best.toFixed( 1 ) } 秒` : '' }`;
+			: this.state === 'wipe' ? 'Held under…'
+			: this.state === 'duck' ? 'Under water…'
+			: this.state === 'pop' ? 'Standing · no wave to push you'
+			: this.state === 'ride' ? `Riding ${ this.rideTime.toFixed( 1 ) } s${ this.rise > 2 ? ` · ${ Math.round( this.speed * 3.6 ) } km/h` : '' }`
+				: this.rolling ? ( this.touch ? 'Whitewater coming, tap Dive!' : 'Whitewater coming, press C to dive!' )
+				: depth >= MAX_DEPTH ? 'Deep water · waves have not formed yet'
+				: this.ready && this.lineup.priority ? `${ this.lineup.priority.name } has priority · wait to give way, go and you drop in`
+				: this.ready ? ( this.touch ? 'Tap Pop up now!' : 'Left click or Space now!' ) : `Waiting for a wave${ this.best ? ` · best ride ${ this.best.toFixed( 1 ) } s` : '' }`;
 
 	}
 
 	// onto the wave behind, toward the side the board is already angled to
 	catchWave( crest, side, text ) {
 
-		this.takeOff( crest.s, side || peelSide( this.spot, this.pos.x ) );
+		this.takeOff( crest.s, Math.sign( side ) || peelSide( this.spot, this.pos.x ) );
 		if ( this.fpv ) this.yaw = this.pitch = 0;
 		this.say( text, PADDLE_IN );
 		this.lineup.playerTookOff();
@@ -449,6 +459,7 @@ export class SurfMode extends Rider {
 		cam.set( p.x + at.x + Math.sin( az ) * lean, this.anchorY + at.y + 0.22 - 0.06 * k - this.down * ( this.state === 'duck' ? 1 : 1.3 ), p.z + at.z + Math.cos( az ) * lean );
 		const el = Math.max( - 1.05, - ( 0.38 - 0.08 * k ) - 0.62 * push - this.pitch );
 		this.camera.lookAt( new Vector3( cam.x + Math.sin( az ) * Math.cos( el ), cam.y + Math.sin( el ), cam.z + Math.cos( az ) * Math.cos( el ) ) );
+		if ( ride ) this.camera.rotateZ( this.turn * 0.09 ); // the head leans into a carve
 		if ( this.state === 'wipe' ) this.camera.rotateZ( this.wipeSide * 0.9 * Math.sin( this.wipeTime * 3.4 ) * Math.exp( - this.wipeTime * 0.9 ) );
 
 	}
@@ -458,7 +469,9 @@ export class SurfMode extends Rider {
 		if ( this.fov === undefined ) this.fov = this.wideFov = this.camera.fov;
 		// an upright phone sees a narrow strip of the sea: open the lens
 		this.baseFov = this.wideFov + 14 * Math.max( 0, Math.min( 1, ( 1.1 - this.camera.aspect ) / 0.5 ) );
-		const target = this.rise > 1 ? this.baseFov + ( this.camera.aspect < 1 ? 4 : 10 ) : this.baseFov;
+		// the lens opens a little more the faster they go
+		const rush = this.state === 'ride' ? Math.max( 0, Math.min( 5, ( this.speed - 7.5 ) * 2 ) ) : 0;
+		const target = this.rise > 1 ? this.baseFov + ( this.camera.aspect < 1 ? 4 : 10 ) + rush : this.baseFov;
 		if ( Math.abs( target - this.fov ) > 0.05 ) {
 
 			this.fov += ( target - this.fov ) * Math.min( 1, dt * 2 );
@@ -470,8 +483,10 @@ export class SurfMode extends Rider {
 		if ( this.fpv ) return this.placeEyes( dt );
 
 		const p = this.pos, ride = this.state === 'ride', q = this.query;
-		const off = ride ? new Vector3( - this.dir * 2.4, 2.3, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
-		const look = ride ? new Vector3( this.dir * 0.8, 0.8, 0 ) : new Vector3( 0, 0.5, 3.5 );
+		// swings round with the board, not at once when it changes direction
+		const way = ! ride ? 0 : this.rise > 2 ? Math.max( - 1, Math.min( 1, this.theta * 1.6 ) ) : this.dir;
+		const off = ride ? new Vector3( - way * 2.4, 2.3, - 5.8 ) : new Vector3( 0.6, 2.2, - 6.2 );
+		const look = ride ? new Vector3( way * 1.1, 0.8, 0 ) : new Vector3( 0, 0.5, 3.5 );
 		const e = 1 - Math.pow( 0.02, dt );
 		this.camOff.lerp( off, e );
 		this.lookOff.lerp( look, e );
