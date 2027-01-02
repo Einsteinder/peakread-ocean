@@ -59,7 +59,7 @@ export class SurfMode extends Rider {
 		document.body.appendChild( this.hud );
 		this.buildChurn();
 		const css = document.createElement( 'style' );
-		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body:has(.tw-root.is-starting) :is(#surf-hud, #surf-touch, #surf-social), body:has(#loader:not(.tw-hidden)) :is(#surf-hud, #surf-touch, #surf-social) { display:none }';
+		css.textContent = 'body.surf #fps, body.surf .tw-root > *:not(.tw-start) { display:none !important } body:has(.tw-root.is-starting) :is(#surf-hud, #surf-touch, #surf-social, #spot-open), body:has(#loader:not(.tw-hidden)) :is(#surf-hud, #surf-touch, #surf-social, #spot-open) { display:none }';
 		document.head.appendChild( css );
 		document.body.classList.add( 'surf' );
 		if ( matchMedia( '(pointer: coarse)' ).matches ) this.buildTouchControls();
@@ -70,10 +70,11 @@ export class SurfMode extends Rider {
 
 			card.querySelector( '.tw-start-title' ).textContent = 'PEAKREAD OCEAN';
 			card.querySelector( '.tw-start-cta span:last-child' ).textContent = 'Click to start surfing';
-			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>Left stick to paddle, right buttons to pop up and dive</span>' : '<span><kbd>Mouse</kbd>Look / wheel zooms</span><span><kbd>Left click</kbd>Pop up</span><span><kbd>Right click</kbd>Sprint</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Paddle / steer</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>Space</kbd>Pop up</span><span><kbd>C</kbd>Duck dive</span><span><kbd>V</kbd>First person</span><span><kbd>R</kbd>Back to lineup</span><span><kbd>Q</kbd>Get off</span><span><kbd>N</kbd>Change spot</span>';
+			card.querySelector( '.tw-start-keys' ).innerHTML = this.touch ? '<span>Left stick to paddle, right buttons to pop up and dive</span>' : '<span><kbd>Mouse</kbd>Look / wheel zooms</span><span><kbd>Left click</kbd>Pop up</span><span><kbd>Right click</kbd>Sprint</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Paddle / steer</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>Space</kbd>Pop up</span><span><kbd>C</kbd>Duck dive</span><span><kbd>V</kbd>First person</span><span><kbd>R</kbd>Back to lineup</span><span><kbd>Q</kbd>Get off</span><span><kbd>Esc</kbd>Change spot</span>';
 
 		}
-		this.menu = new SpotMenu( spot );
+		this.menu = new SpotMenu( spot, () => this.input.requestLock() );
+		if ( ! this.touch ) this.menu.button();
 		if ( card ) card.querySelector( '.tw-start-cta' ).before( this.menu.strip( () => {} ) );
 		this.lineup = new Lineup( app, this );
 		window.__surf = this;
@@ -184,7 +185,7 @@ export class SurfMode extends Rider {
 		const behind = crests.filter( ( c ) => c.s > - 0.3 )[ 0 ];
 		const axis = ( neg, pos ) => ( inp.down( pos ) ? 1 : 0 ) - ( inp.down( neg ) ? 1 : 0 );
 		this.steerCamera( dt );
-		if ( inp.hit( 'KeyN' ) ) this.menu.show();
+		if ( inp.hit( 'KeyN' ) ) this.menu.open ? this.menu.back() : this.menu.show();
 		if ( inp.hit( 'KeyV' ) ) {
 
 			this.fpv = ! this.fpv;

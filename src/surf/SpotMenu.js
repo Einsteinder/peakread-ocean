@@ -1,5 +1,5 @@
 // Choosing where to surf: a strip of spot cards on the start screen, and the same strip over the
-// game (N, or the button on a phone). The coast is built at start-up, so another spot reloads the page.
+// game (Esc, N or the button in the corner). The coast is built at start-up, so another spot reloads the page.
 import { SPOTS, rememberSpot } from './Spots.js';
 
 const CSS = `
@@ -17,6 +17,9 @@ const CSS = `
 #spot-menu[hidden] { display:none }
 #spot-menu h2 { margin:0; color:#fff; font:600 24px system-ui, sans-serif }
 #spot-menu .close { padding:9px 22px; border:1px solid rgba(255,255,255,.35); border-radius:99px; background:rgba(5,15,25,.6); color:#fff; font:15px system-ui, sans-serif; cursor:pointer }
+#spot-open { position:fixed; left:18px; top:18px; z-index:31; padding:9px 15px; border:1px solid rgba(255,255,255,.28); border-radius:99px; background:rgba(5,15,25,.55); color:#fff; font:14px system-ui, sans-serif; cursor:pointer }
+#spot-open:hover { background:rgba(24,44,62,.8); border-color:rgba(255,255,255,.5) }
+#spot-open kbd { margin-left:8px; padding:1px 6px; border:1px solid rgba(255,255,255,.35); border-radius:5px; font:12px system-ui, sans-serif }
 @media (max-width:760px), (max-height:520px) {
 	.spots { flex-wrap:nowrap; justify-content:flex-start; overflow-x:auto; overscroll-behavior-x:contain; width:100vw; max-width:100vw; margin:0 calc(50% - 50vw); box-sizing:border-box; padding:4px 16px 8px; scrollbar-width:none; touch-action:pan-x }
 	.spots::-webkit-scrollbar { display:none }
@@ -26,9 +29,11 @@ const CSS = `
 export class SpotMenu {
 
 	// current: the spot whose coast is loaded
-	constructor( current ) {
+	// resume: called when the player goes back to surfing
+	constructor( current, resume = () => {} ) {
 
 		this.current = current;
+		this.resume = resume;
 		const css = document.createElement( 'style' );
 		css.textContent = CSS;
 		document.head.appendChild( css );
@@ -36,20 +41,51 @@ export class SpotMenu {
 		this.el.id = 'spot-menu';
 		this.el.hidden = true;
 		this.el.innerHTML = '<h2>Change spot</h2>';
-		this.el.appendChild( this.strip( () => this.close() ) );
+		this.el.appendChild( this.strip( () => this.back() ) );
 		const close = document.createElement( 'button' );
 		close.className = 'close';
 		close.textContent = 'Keep surfing';
-		close.onclick = () => this.close();
+		close.onclick = () => this.back();
 		this.el.appendChild( close );
 		// the tap that opened the menu ends as a click on it: that one must not close it again
 		this.el.addEventListener( 'click', ( e ) => e.target === this.el && performance.now() - this.since > 500 && this.close() );
 		window.addEventListener( 'keydown', ( e ) => {
 
-			if ( e.key === 'Escape' && this.open ) this.close();
+			if ( e.key !== 'Escape' || e.repeat || this.starting ) return;
+			if ( ! this.open ) this.show();
+			else if ( performance.now() - this.since > 300 ) this.close();
+
+		} );
+		// a captured mouse: the browser keeps Esc for itself and only lets go of the pointer
+		document.addEventListener( 'pointerlockchange', () => {
+
+			if ( ! document.pointerLockElement && document.hasFocus() && ! this.starting ) this.show();
 
 		} );
 		document.body.appendChild( this.el );
+
+	}
+
+	// the corner button that says where you are and opens the menu (a phone has its own)
+	button() {
+
+		const b = document.createElement( 'button' );
+		b.id = 'spot-open';
+		b.innerHTML = `${ this.current.name } · Change spot<kbd>Esc</kbd>`;
+		b.onclick = () => {
+
+			b.blur();
+			this.show();
+
+		};
+		document.body.appendChild( b );
+
+	}
+
+	// the start screen has the cards already
+	get starting() {
+
+		return !! document.querySelector( '.tw-root.is-starting, #loader:not(.tw-hidden)' );
 
 	}
 
@@ -71,6 +107,13 @@ export class SpotMenu {
 	close() {
 
 		this.el.hidden = true;
+
+	}
+
+	back() {
+
+		this.close();
+		this.resume();
 
 	}
 

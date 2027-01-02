@@ -10,7 +10,7 @@ spots inspired by real breaks around the world. It is a playable prototype and s
 ## Surf spots
 
 Each spot has its own seabed, wave shape, water colour, coast and light. Pick one on the start screen, press
-N in the game, or open a link straight to it.
+Esc in the game, or open a link straight to it.
 
 | Spot | Where | Level | Wave | Link |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ The spots are interpretations made from videos and public descriptions, not surv
 | V | First / third person |
 | Q | Get off the wave |
 | R | Back to the lineup |
-| N | Change spot |
+| Esc or N | Change spot |
 
 On a phone, a thumb stick and buttons replace the keys.
 
